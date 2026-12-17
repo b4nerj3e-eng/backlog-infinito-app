@@ -182,7 +182,10 @@ def apply_auto_subgenres(session: Session, scope: str = "finished") -> dict:
 
 
 # Subgéneros que son el mismo con otro nombre: se pasan sus juegos al de la derecha
-MERGE_SUBGENRES = {("Puzle", None): ("Estrategia / Puzle", None)}
+MERGE_SUBGENRES = {
+    ("Puzle", None): ("Estrategia / Puzle", None),
+    ("JRPG", None): ("JRPG", "clásico retro"),  # solo lo tenían los packs FF X/X-2 y Grandia HD
+}
 
 
 def prune_subgenres(session: Session) -> int:
