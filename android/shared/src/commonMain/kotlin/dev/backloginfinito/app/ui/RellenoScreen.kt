@@ -691,6 +691,7 @@ private fun TrackerEditDialog(t: Tracker, onDismiss: () -> Unit, onSave: (kotlin
   var daily by remember { mutableStateOf(t.dailyGoal.orEmpty()) }
   var notes by remember { mutableStateOf(t.notes.orEmpty()) }
   var archived by remember { mutableStateOf(t.archived) }
+  var cap by remember { mutableStateOf(t.levelCap?.toString().orEmpty()) }
   var confirmDelete by remember { mutableStateOf(false) }
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -701,6 +702,14 @@ private fun TrackerEditDialog(t: Tracker, onDismiss: () -> Unit, onSave: (kotlin
         OutlinedTextField(week, { week = it.filter(Char::isDigit) }, label = { Text("Semana de la rotación (vacío = ninguna)") }, singleLine = true)
         OutlinedTextField(daily, { daily = it }, label = { Text("Objetivo diario (opcional)") }, singleLine = true)
         OutlinedTextField(notes, { notes = it }, label = { Text("Notas") })
+        if (t.kind == "levels") {
+          OutlinedTextField(cap, { cap = it.filter(Char::isDigit) }, label = { Text("Nivel máximo de la expansión (vacío = ninguno)") }, singleLine = true)
+          Text(
+            "Cada clase sube por fases hasta este nivel y queda cerrada. Al subirlo (nueva expansión), las que ya estaban al máximo se quedan como están.",
+            color = Palette.textMuted,
+            fontSize = 11.5.sp,
+          )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
           Checkbox(archived, { archived = it })
           Text("En pausa (guarda el progreso)", fontSize = 13.sp)
@@ -717,6 +726,7 @@ private fun TrackerEditDialog(t: Tracker, onDismiss: () -> Unit, onSave: (kotlin
             put("daily_goal", daily)
             put("notes", notes)
             put("archived", archived)
+            if (t.kind == "levels") put("level_cap", cap.toIntOrNull() ?: 0)
           }
         )
       }) { Text("Guardar") }
@@ -865,8 +875,10 @@ private val funRegex = Regex("""(?i)diversi[oó]n\s*(\d+)""")
 @Composable
 private fun LevelCard(item: TrackerItem, color: Color, onLevel: (Int) -> Unit, onEdit: () -> Unit) {
   val level = item.level ?: 0
-  val target = item.target
-  val reached = target != null && level >= target
+  // Con nivel máximo (FF14) manda el plan por fases: meta de la fase en curso o clase cerrada
+  val capped = item.closed != null
+  val target = if (capped) item.goal else item.target
+  val reached = if (capped) item.closed == true else target != null && level >= target
   val fun_ = item.note?.let { funRegex.find(it)?.groupValues?.get(1) }
   val subtitle = item.note?.takeIf { fun_ == null }
   Row(
@@ -888,9 +900,10 @@ private fun LevelCard(item: TrackerItem, color: Color, onLevel: (Int) -> Unit, o
         }
         if (reached) {
           Spacer(Modifier.width(8.dp))
-          Text("✓ meta", color = Palette.good, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          Text(if (capped) "✓ ${item.closedLabel ?: "cerrada"}" else "✓ meta", color = Palette.good, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
       }
+      if (capped && item.goalLabel != null) Text(item.goalLabel, color = Palette.textMuted, fontSize = 12.sp)
       subtitle?.let { Text(it, color = Palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
       if (target != null && target > 0) {
         LinearProgressIndicator(

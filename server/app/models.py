@@ -218,6 +218,8 @@ class Tracker(SQLModel, table=True):
     daily_goal: Optional[str] = None
     position: int = 0
     archived: bool = False
+    # Nivel máximo de la expansión actual (FF14: 100). Cada clase sube hasta ahí y se da por cerrada.
+    level_cap: Optional[int] = None
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -231,6 +233,8 @@ class TrackerItem(SQLModel, table=True):
     status: str = "pendiente"  # pendiente | en_curso | hecho | descartado
     level: Optional[int] = None  # nivel actual (personajes, clases)
     target: Optional[int] = None  # nivel meta
+    # Cerrada al llegar al máximo de su momento (p. ej. 90): no se retoma al subir el máximo
+    capped_at: Optional[int] = None
     updated_at: datetime = Field(default_factory=utcnow)
 
 

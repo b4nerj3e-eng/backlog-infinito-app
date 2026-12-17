@@ -133,6 +133,7 @@ class TrackerPatch(BaseModel):
     rotation_week: Optional[int] = Field(default=None, ge=0, le=52)  # 0 = fuera de la rotación
     daily_goal: Optional[str] = None
     archived: Optional[bool] = None
+    level_cap: Optional[int] = Field(default=None, ge=0, le=999)  # 0 = sin máximo
 
 
 @router.patch("/trackers/{tracker_id}")
@@ -146,6 +147,10 @@ def patch_tracker(tracker_id: int, body: TrackerPatch, session: Session = Depend
         t.kind = data["kind"]
     if "rotation_week" in data:
         t.rotation_week = data["rotation_week"] or None
+    if "level_cap" in data:
+        from ..levelcap import set_level_cap
+
+        set_level_cap(session, t, data["level_cap"] or None)
     if "archived" in data and data["archived"] is not None:
         t.archived = data["archived"]
         if t.archived:

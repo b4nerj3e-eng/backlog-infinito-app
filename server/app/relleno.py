@@ -79,8 +79,10 @@ def mark_week_goal(session: Session, tracker_id: int, done: bool) -> bool:
     return False
 
 
-def item_out(item: TrackerItem) -> dict:
+def item_out(item: TrackerItem, goals: Optional[dict] = None) -> dict:
+    extra = (goals or {}).get(item.id) or {}
     return {
+        **extra,
         "id": item.id,
         "section": item.section,
         "name": item.name,
@@ -100,15 +102,17 @@ def tracker_items(session: Session, tracker_id: int) -> list[TrackerItem]:
     )
 
 
-def _is_done(item: TrackerItem, kind: str) -> bool:
+def _is_done(item: TrackerItem, kind: str, goals: Optional[dict] = None) -> bool:
     if item.status in ("hecho", "descartado"):
         return True
+    if goals and item.id in goals:
+        return goals[item.id]["closed"]
     return kind == "levels" and item.target is not None and item.level is not None and item.level >= item.target
 
 
-def next_item(items: list[TrackerItem], kind: str) -> Optional[TrackerItem]:
+def next_item(items: list[TrackerItem], kind: str, goals: Optional[dict] = None) -> Optional[TrackerItem]:
     """Lo siguiente que toca: lo que está en curso o, si no hay, lo primero pendiente."""
-    active = [i for i in items if not _is_done(i, kind)]
+    active = [i for i in items if not _is_done(i, kind, goals)]
     return next((i for i in active if i.status == "en_curso"), active[0] if active else None)
 
 
@@ -118,8 +122,11 @@ def tracker_out(session: Session, tracker: Tracker, with_items: bool = False) ->
     game = session.get(Game, tracker.game_id)
     items = tracker_items(session, tracker.id)
     counted = [i for i in items if i.status != "descartado"]
-    done = sum(1 for i in counted if _is_done(i, tracker.kind))
-    nxt = next_item(items, tracker.kind)
+    from .levelcap import item_goals
+
+    goals = item_goals(session, tracker, items)
+    done = sum(1 for i in counted if _is_done(i, tracker.kind, goals))
+    nxt = next_item(items, tracker.kind, goals)
     out = {
         "id": tracker.id,
         "title": tracker.title or (game.name if game else ""),
@@ -132,10 +139,11 @@ def tracker_out(session: Session, tracker: Tracker, with_items: bool = False) ->
         "game": game_card(session, game) if game else None,
         "done": done,
         "total": len(counted),
-        "next": item_out(nxt) if nxt else None,
+        "level_cap": tracker.level_cap,
+        "next": item_out(nxt, goals) if nxt else None,
     }
     if with_items:
-        out["items"] = [item_out(i) for i in items]
+        out["items"] = [item_out(i, goals) for i in items]
         from .integrations import load_profile, source_for
 
         src = source_for(out["title"]) or (source_for(game.name) if game else None)

@@ -421,6 +421,11 @@ data class TrackerItem(
   val level: Int? = null,
   val target: Int? = null,
   val position: Int = 0,
+  /** Con nivel máximo (FF14): meta de la fase en curso, o cerrada (al máximo / cerrada en 90). */
+  val goal: Int? = null,
+  @SerialName("goal_label") val goalLabel: String? = null,
+  val closed: Boolean? = null,
+  @SerialName("closed_label") val closedLabel: String? = null,
 )
 
 @Serializable
@@ -432,6 +437,8 @@ data class Tracker(
   @SerialName("rotation_week") val rotationWeek: Int? = null,
   @SerialName("daily_goal") val dailyGoal: String? = null,
   val archived: Boolean = false,
+  /** Nivel máximo de la expansión actual (FF14). */
+  @SerialName("level_cap") val levelCap: Int? = null,
   /** Al pausarlo sin ningún progreso se quita (vuelve a «Relleno sin seguimiento»). */
   val removed: Boolean = false,
   val game: GameCard? = null,

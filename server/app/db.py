@@ -75,6 +75,9 @@ def init_db() -> None:
         from .platforms import normalize_all
 
         normalize_all(session)
+        from .levelcap import init_ff14_cap
+
+        init_ff14_cap(session)
         from .subgenre_guess import prune_subgenres
 
         prune_subgenres(session)
