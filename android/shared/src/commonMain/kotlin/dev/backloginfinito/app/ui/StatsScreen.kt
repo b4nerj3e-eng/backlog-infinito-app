@@ -136,7 +136,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statsContent(s: Stats
             value = p.games.toFloat() / max,
             color = chipColor(p.name),
             trailing = "${p.games}",
-            onClick = { open(GameFilter(title = p.name, view = "all", platform = p.name)) },
+            onClick = { open(GameFilter(title = "Juegas en ${p.name}", view = "all", playedOn = p.name)) },
           )
         }
       }

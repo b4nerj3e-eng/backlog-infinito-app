@@ -107,6 +107,7 @@ def list_games(
     genre: Optional[str] = None,
     year: Optional[int] = None,
     month: Optional[str] = None,  # "2026-05": terminados ese mes
+    played_on: Optional[str] = None,  # «Dónde juegas»: dónde lo juegas (o lo tienes, si no dice otra)
     hide_done: bool = False,
     q: Optional[str] = None,
     include_dlc: bool = False,
@@ -164,6 +165,12 @@ def list_games(
             continue
         if year is not None and not (entry and entry.completion_date and entry.completion_date.year == year):
             continue
+        if played_on:
+            copies = session.exec(select(Copy).where(Copy.entry_id == entry.id)).all() if entry else []
+            main = next((c for c in copies if c.kind == "principal"), None) or (copies[0] if copies else None)
+            where = ((main.play_platform or main.platform) if main else None) or "Sin plataforma"
+            if where.lower() != played_on.lower():
+                continue
         if month and not (entry and entry.completion_date and entry.completion_date.isoformat()[:7] == month):
             continue
         if q and q.lower() not in card["name"].lower():

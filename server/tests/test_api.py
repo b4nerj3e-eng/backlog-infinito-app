@@ -590,11 +590,11 @@ def test_filters_for_clickable_summary(client):
     _load(client)
     stats = client.get("/api/stats").json()
     sub = next(r for r in stats["by_subgenre"] if r["pending"])
-    out = client.get("/api/games", params={"view": "collection", "subgenre_id": sub["id"], "group": "none"}).json()
-    assert out["count"] >= sub["pending"]
+    out = client.get("/api/games", params={"view": "pending", "subgenre_id": sub["id"], "group": "none"}).json()
+    assert out["count"] == sub["pending"]
     plat = stats["by_platform"][0]
-    out = client.get("/api/games", params={"view": "collection", "platform": plat["name"], "group": "none"}).json()
-    assert out["count"] >= plat["games"]
+    out = client.get("/api/games", params={"view": "all", "played_on": plat["name"], "group": "none"}).json()
+    assert out["count"] == plat["games"]
 
 
 def test_rating_sort_group_and_finish_date(client):

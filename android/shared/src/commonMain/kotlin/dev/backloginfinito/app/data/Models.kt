@@ -621,6 +621,8 @@ data class GameFilter(
   val year: Int? = null,
   /** "2026-05": terminados ese mes. */
   val month: String? = null,
+  /** «Dónde juegas»: plataforma donde lo juegas. */
+  val playedOn: String? = null,
 )
 
 

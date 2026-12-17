@@ -35,15 +35,28 @@ def build_stats(session: Session, today: date | None = None, months: int = 24) -
     def rem(e: Entry) -> float:
         return remaining_hours(games[e.game_id], e) or 0.0
 
+    # Pendientes por subgénero = los de la vista Pendientes (cola de los carriles), para que al tocar cuadre
+    from .models import LaneItem as _LaneItem
+    from .routers.games import _matches_view as _mv
+
+    _open = session.exec(select(_LaneItem).where(_LaneItem.done == False).order_by(_LaneItem.position, _LaneItem.id)).all()  # noqa: E712
+    _queued = frozenset(li.game_id for li in _open)
+    _firsts: dict[int, int] = {}
+    for li in _open:
+        _firsts.setdefault(li.lane_id, li.game_id)
+    _current = frozenset(_firsts.values())
+    queue_pending = [e for e in entries if e.game_id not in hidden and _mv(e, "pending", frozenset(), _queued, _current)]
+    pending_ids = {e.id for e in queue_pending}
+
     by_sub: dict[str, dict] = {}
-    for e in owned:
+    for e in owned + [e for e in queue_pending if e not in owned]:
         label = subs[e.subgenre_id].label if e.subgenre_id in subs else "Sin subgénero"
         row = by_sub.setdefault(
             label, {"label": label, "id": e.subgenre_id if e.subgenre_id in subs else 0, "pending": 0, "finished": 0, "hours_left": 0.0, "hours_played": 0.0, "_ratings": []}
         )
         if e.rating:
             row["_ratings"].append(e.rating)
-        if e in pending:
+        if e.id in pending_ids:
             row["pending"] += 1
             row["hours_left"] += rem(e)
         if e.status in FINISHED:
