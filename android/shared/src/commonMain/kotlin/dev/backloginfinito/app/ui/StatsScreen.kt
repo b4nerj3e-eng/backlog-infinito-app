@@ -24,6 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import dev.backloginfinito.app.data.GameFilter
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,8 +87,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statsContent(s: Stats
   item { ReservaReviewCard() }
   if (s.evolution.any { it.backlog > 0 }) {
     item {
-      StatCard("Evolución del backlog", "Pendientes al final de cada mes (línea) y terminados ese mes (barras)") {
-        EvolutionChart(s.evolution)
+      StatCard("Evolución del backlog", "Pendientes al final de cada mes (línea) y terminados ese mes (barras; tócalas para verlos)") {
+        EvolutionChart(s.evolution) { p ->
+          open(GameFilter(title = "Terminados en ${monthLabel(p.month)}", view = "done", month = p.month))
+        }
       }
     }
   }
@@ -132,7 +136,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statsContent(s: Stats
             value = p.games.toFloat() / max,
             color = chipColor(p.name),
             trailing = "${p.games}",
-            onClick = { open(GameFilter(title = p.name, platform = p.name)) },
+            onClick = { open(GameFilter(title = p.name, view = "all", platform = p.name)) },
           )
         }
       }
@@ -217,7 +221,7 @@ internal fun BarRow(label: String, value: Float, color: Color, trailing: String,
 }
 
 @Composable
-private fun EvolutionChart(points: List<MonthStat>) {
+private fun EvolutionChart(points: List<MonthStat>, onMonth: (MonthStat) -> Unit = {}) {
   val maxBacklog = points.maxOf { it.backlog }.coerceAtLeast(1)
   val maxFinished = points.maxOf { it.finished }.coerceAtLeast(1)
   val line = Palette.accent
@@ -228,7 +232,15 @@ private fun EvolutionChart(points: List<MonthStat>) {
       Text("máx. ${maxBacklog} pendientes", color = line, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
       Text("máx. ${maxFinished} terminados en un mes", color = Palette.good, fontSize = 11.5.sp)
     }
-    Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+    // Tocar una columna abre los terminados de ese mes
+    Canvas(
+      Modifier.fillMaxWidth().height(150.dp).pointerInput(points) {
+        detectTapGestures { pos ->
+          val i = (pos.x / (size.width.toFloat() / points.size)).toInt().coerceIn(0, points.lastIndex)
+          points[i].takeIf { it.finished > 0 }?.let(onMonth)
+        }
+      }
+    ) {
       val n = points.size
       val step = size.width / n
       for (i in 0..3) {

@@ -171,6 +171,7 @@ class Api(baseUrl: String, private val token: String) {
       f.genre?.let { parameter("genre", it) }
       f.tag?.let { parameter("tag", it) }
       f.year?.let { parameter("year", it) }
+      f.month?.let { parameter("month", it) }
       parameter("sort", sort)
       parameter("desc", sort == "completed")
       parameter("group", group)

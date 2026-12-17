@@ -62,11 +62,6 @@ def build_stats(session: Session, today: date | None = None, months: int = 24) -
             row["finished"] += 1
             row["hours"] = round(row["hours"] + (e.hours_played or 0), 1)
 
-    platforms = Counter()
-    for e in owned:
-        main = next((c for c in copies.get(e.id, []) if c.kind == "principal"), None)
-        name = (main.play_platform or main.platform) if main else None
-        platforms[name or "Sin plataforma"] += 1
 
     # Evolución del backlog: juegos añadidos menos terminados o abandonados al final de cada mes.
     evolution = []
@@ -101,6 +96,15 @@ def build_stats(session: Session, today: date | None = None, months: int = 24) -
 
     def count(view: str) -> int:
         return sum(1 for e in visible if _matches_view(e, view, listed, queued, current))
+
+    # Dónde juegas: todo lo que tienes (carriles, Reserva y demás listas, terminados), como la vista «Todo»
+    platforms = Counter()
+    for e in visible:
+        if not _matches_view(e, "all", listed, queued, current):
+            continue
+        main = next((c for c in copies.get(e.id, []) if c.kind == "principal"), None) or next(iter(copies.get(e.id, [])), None)
+        name = (main.play_platform or main.platform) if main else None
+        platforms[name or "Sin plataforma"] += 1
 
     return {
         "totals": {

@@ -106,6 +106,7 @@ def list_games(
     service: Optional[str] = None,
     genre: Optional[str] = None,
     year: Optional[int] = None,
+    month: Optional[str] = None,  # "2026-05": terminados ese mes
     hide_done: bool = False,
     q: Optional[str] = None,
     include_dlc: bool = False,
@@ -162,6 +163,8 @@ def list_games(
         if genre and genre.lower() not in {x.lower() for x in (game.genres or []) + (game.themes or [])}:
             continue
         if year is not None and not (entry and entry.completion_date and entry.completion_date.year == year):
+            continue
+        if month and not (entry and entry.completion_date and entry.completion_date.isoformat()[:7] == month):
             continue
         if q and q.lower() not in card["name"].lower():
             continue
