@@ -75,6 +75,10 @@ def init_db() -> None:
         from .platforms import normalize_all
 
         normalize_all(session)
+        from .stores import fill_platforms_from_stores
+
+        if fill_platforms_from_stores(session):
+            session.commit()
 
 
 def _add_missing_columns(engine) -> None:

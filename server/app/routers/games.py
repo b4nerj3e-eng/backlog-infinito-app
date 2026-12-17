@@ -140,6 +140,7 @@ def list_games(
                 pairs.append((session.get(Game, entry.game_id), entry))
 
     cards = []
+    streaming_ids = None
     for game, entry in pairs:
         card = game_card(session, game, entry)
         if not include_dlc and card["kind"] == "dlc":
@@ -166,6 +167,14 @@ def list_games(
         if year is not None and not (entry and entry.completion_date and entry.completion_date.year == year):
             continue
         if played_on:
+            if streaming_ids is None:
+                streaming_ids = {
+                    li.game_id
+                    for gl in session.exec(select(GameList).where(GameList.role == "abandonados")).all()
+                    for li in session.exec(select(ListItem).where(ListItem.list_id == gl.id)).all()
+                }
+            if game.id in streaming_ids:
+                continue
             copies = session.exec(select(Copy).where(Copy.entry_id == entry.id)).all() if entry else []
             main = next((c for c in copies if c.kind == "principal"), None) or (copies[0] if copies else None)
             where = ((main.play_platform or main.platform) if main else None) or "Sin plataforma"

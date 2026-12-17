@@ -111,9 +111,17 @@ def build_stats(session: Session, today: date | None = None, months: int = 24) -
         return sum(1 for e in visible if _matches_view(e, view, listed, queued, current))
 
     # Dónde juegas: todo lo que tienes (carriles, Reserva y demás listas, terminados), como la vista «Todo»
+    from .models import GameList
+
+    streaming = {
+        li.game_id
+        for gl in session.exec(select(GameList).where(GameList.role == "abandonados")).all()
+        for li in session.exec(select(ListItem).where(ListItem.list_id == gl.id)).all()
+    }
     platforms = Counter()
     for e in visible:
-        if not _matches_view(e, "all", listed, queued, current):
+        # Los de «Streaming - Abandonados» son para ver, no los juegas: fuera
+        if e.game_id in streaming or not _matches_view(e, "all", listed, queued, current):
             continue
         main = next((c for c in copies.get(e.id, []) if c.kind == "principal"), None) or next(iter(copies.get(e.id, [])), None)
         name = (main.play_platform or main.platform) if main else None
@@ -136,6 +144,9 @@ def build_stats(session: Session, today: date | None = None, months: int = 24) -
         },
         "by_subgenre": sorted(by_sub.values(), key=lambda r: (-r["pending"], r["label"].lower())),
         "by_year": [by_year[k] for k in sorted(by_year, reverse=True)],
-        "by_platform": [{"name": n, "games": c} for n, c in platforms.most_common()],
+        # «Sin plataforma» al final: tócalo para ir poniéndosela
+        "by_platform": sorted(
+            ({"name": n, "games": c} for n, c in platforms.items()), key=lambda r: (r["name"] == "Sin plataforma", -r["games"], r["name"].lower())
+        ),
         "evolution": evolution,
     }

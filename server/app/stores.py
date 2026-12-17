@@ -113,7 +113,9 @@ async def fetch_psn_played() -> list[dict]:
             body = r.json()
             titles = body.get("titles") or []
             for t in titles:
-                out.append({"store_id": t.get("titleId") or t.get("name"), "name": t.get("name") or "", "minutes": iso_minutes(t.get("playDuration"))})
+                cat = (t.get("category") or "").lower()
+                plat = "PS5" if cat.startswith("ps5") else "PS4" if cat.startswith("ps4") else None
+                out.append({"store_id": t.get("titleId") or t.get("name"), "name": t.get("name") or "", "minutes": iso_minutes(t.get("playDuration")), "platform": plat})
             offset = body.get("nextOffset")
             if not titles or not offset:
                 break
@@ -135,6 +137,8 @@ async def sync_psn(session: Session) -> int:
         if not g["store_id"]:
             continue
         row = rows.get(g["store_id"]) or StoreGame(store="psn", store_id=g["store_id"], name=g["name"], baseline=True)
+        if g.get("platform"):
+            row.platform = g["platform"]
         if g.get("minutes") is not None:
             row.playtime_minutes = int(g["minutes"])
         rows[g["store_id"]] = row
@@ -216,6 +220,29 @@ def _playtime_by_game(session: Session) -> dict[int, tuple[list[str], int]]:
     return out
 
 
+def fill_platforms_from_stores(session: Session) -> int:
+    """Pone plataforma a los juegos que no tienen ninguna si están en Steam o PlayStation. No toca los que ya tienen."""
+    from .models import Copy, Entry
+
+    changed = 0
+    for sg in session.exec(select(StoreGame).where(StoreGame.game_id != None)).all():  # noqa: E711
+        entry = session.exec(select(Entry).where(Entry.game_id == sg.game_id)).first()
+        if entry is None or entry.id is None:
+            continue
+        if session.exec(select(Copy).where(Copy.entry_id == entry.id)).first():
+            continue
+        if sg.store == "steam":
+            copy = Copy(entry_id=entry.id, platform="PC", format="Digital", service="Steam")
+        elif sg.store == "psn" and sg.platform:
+            copy = Copy(entry_id=entry.id, platform=sg.platform, format="Digital", service="PSN")
+        else:
+            continue
+        session.add(copy)
+        session.flush()
+        changed += 1
+    return changed
+
+
 def apply_playtime(session: Session) -> int:
     """Pone en cada juego las horas de sus tiendas, salvo los que tienes en modo manual. Nunca baja las horas."""
     from .catalog import touch
@@ -224,6 +251,7 @@ def apply_playtime(session: Session) -> int:
     from .sessions import record_store_deltas
 
     link_store_games(session)
+    fill_platforms_from_stores(session)
     changed = 0
     by_game = _playtime_by_game(session)
     record_store_deltas(session, {gid: m for gid, (_, m) in by_game.items()})

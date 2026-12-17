@@ -18,3 +18,25 @@ def test_servicio_fisico_pasa_a_formato():
     c = Copy(entry_id=1, platform="Switch", service="Físico")
     normalize_copy(c)
     assert (c.format, c.service) == ("Physical", None)
+
+
+def test_plataforma_desde_tiendas_solo_si_no_tiene(client):
+    from sqlmodel import Session, select
+
+    from app.db import get_engine
+    from app.models import Copy, Entry, Game, StoreGame
+    from app.stores import fill_platforms_from_stores
+
+    with Session(get_engine()) as s:
+        a, b = Game(name="Juego A"), Game(name="Juego B")
+        s.add(a); s.add(b); s.flush()
+        ea, eb = Entry(game_id=a.id), Entry(game_id=b.id)
+        s.add(ea); s.add(eb); s.flush()
+        s.add(Copy(entry_id=eb.id, platform="Switch"))
+        s.add(StoreGame(store="psn", store_id="x", name="Juego A", game_id=a.id, platform="PS5"))
+        s.add(StoreGame(store="steam", store_id="y", name="Juego B", game_id=b.id))
+        s.commit()
+        assert fill_platforms_from_stores(s) == 1
+        ca = s.exec(select(Copy).where(Copy.entry_id == ea.id)).one()
+        assert (ca.platform, ca.format, ca.service) == ("PS5", "Digital", "PSN")
+        assert [c.platform for c in s.exec(select(Copy).where(Copy.entry_id == eb.id)).all()] == ["Switch"]

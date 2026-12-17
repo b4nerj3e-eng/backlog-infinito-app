@@ -194,6 +194,8 @@ class StoreGame(SQLModel, table=True):
     baseline: bool = False
     # handled: ya decidiste (añadido o ignorado).
     handled: bool = False
+    # Plataforma según la tienda (PC para Steam; PS4 o PS5 para PlayStation).
+    platform: Optional[str] = None
     # Horas jugadas según la tienda y juego de la colección al que corresponde.
     playtime_minutes: Optional[int] = None
     game_id: Optional[int] = Field(default=None, index=True)
