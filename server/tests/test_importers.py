@@ -84,7 +84,7 @@ def test_excel_import_and_schedule(session):
 
     _, vesperia = _entry(session, "Tales of Vesperia: Definitive Edition")
     sub = session.get(Subgenre, vesperia.subgenre_id)
-    assert (sub.family, sub.variant) == ("JRPG", "moderno")
+    assert (sub.family, sub.variant) == ("JRPG", None)
 
     notes = [i.notes for i in session.exec(select(LaneItem)).all()]
     assert "C1|1" not in notes and "Rejugar" in notes

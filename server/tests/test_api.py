@@ -112,7 +112,7 @@ def test_add_game_from_search_into_a_lane(client, fake_metadata):
     assert found[0]["igdb_id"] == 999 and found[0]["in_collection"] is False
 
     subs = client.get("/api/subgenres").json()
-    jrpg = next(s for s in subs if s["label"] == "JRPG · moderno")
+    jrpg = next(s for s in subs if s["label"] == "JRPG")
     r = client.post(
         "/api/games",
         json={"igdb_id": 999, "destination": "lane", "lane_code": "C2", "platform": "PS5", "format": "Digital", "service": "PSN", "subgenre_id": jrpg["id"]},
@@ -648,7 +648,7 @@ def test_auto_subgenres(client, session):
         return Game(name="x", **kw)
 
     assert guess(g(genres=["Role-playing (RPG)", "Turn-based strategy (TBS)"], developers=["Atlus"])) == ("SRPG / Táctico", None)
-    assert guess(g(genres=["Role-playing (RPG)"], developers=["Square Enix"], release_date=d(1995, 3, 11))) == ("JRPG", "clásico retro")
+    assert guess(g(genres=["Role-playing (RPG)"], developers=["Square Enix"], release_date=d(1995, 3, 11))) == ("JRPG", None)
     assert guess(g(genres=["Role-playing (RPG)"], developers=["Larian Studios"], themes=["Fantasy"])) == ("WRPG / CRPG", None)
     assert guess(g(genres=["Visual Novel", "Adventure"])) == ("Visual novel / Narrativa", None)
     assert guess(g(genres=[], themes=[])) is None
@@ -660,7 +660,7 @@ def test_auto_subgenres(client, session):
     out = client.post("/api/subgenres/auto").json()
     assert out["set"] == 1
     card = client.get("/api/games", params={"view": "done", "group": "none"}).json()["groups"][0]["items"][0]
-    assert card["subgenre"]["label"] == "JRPG · moderno"
+    assert card["subgenre"]["label"] == "JRPG"
 
 
 

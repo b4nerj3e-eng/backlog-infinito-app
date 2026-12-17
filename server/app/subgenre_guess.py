@@ -51,11 +51,7 @@ def guess(game: Game) -> Optional[tuple[str, Optional[str]]]:
         if any(d.lower().startswith("fromsoftware") or d.lower().startswith("from software") for d in game.developers or []) and _has(themes, "action"):
             return ("Soulslike", None)
         if japanese:
-            if year is None or year >= 2014:
-                return ("JRPG", "moderno")
-            if year < 2005:
-                return ("JRPG", "clásico retro")
-            return ("JRPG", "clásico PS3/360")
+            return ("JRPG", None)
         if _has(genres, "hack and slash") or (_has(themes, "action") and not _has(genres, "turn-based", "tactical")):
             return ("Acción / Action RPG", None)
         return ("WRPG / CRPG", None)
@@ -182,10 +178,9 @@ def apply_auto_subgenres(session: Session, scope: str = "finished") -> dict:
 
 
 # Subgéneros que son el mismo con otro nombre: se pasan sus juegos al de la derecha
-MERGE_SUBGENRES = {
-    ("Puzle", None): ("Estrategia / Puzle", None),
-    ("JRPG", None): ("JRPG", "clásico retro"),  # solo lo tenían los packs FF X/X-2 y Grandia HD
-}
+MERGE_SUBGENRES = {("Puzle", None): ("Estrategia / Puzle", None)}
+# Familias sin variantes: todas se juntan en una sola (Ardiel, 17 dic: «unificar todos los JRPG»)
+SINGLE_FAMILIES = {"JRPG"}
 
 
 def prune_subgenres(session: Session) -> int:
@@ -195,7 +190,21 @@ def prune_subgenres(session: Session) -> int:
     subs = session.exec(select(Subgenre)).all()
     by_key = {(s.family, s.variant): s for s in subs}
     removed = 0
-    for src_key, dst_key in MERGE_SUBGENRES.items():
+    merges = dict(MERGE_SUBGENRES)
+    for fam in SINGLE_FAMILIES:
+        variants = [s for s in subs if s.family == fam]
+        if not variants:
+            continue
+        target = next((s for s in variants if s.variant is None), None)
+        if target is None:
+            target = variants[0]
+            target.variant = None
+            session.add(target)
+            by_key[(fam, None)] = target
+        for s in variants:
+            if s.id != target.id:
+                merges[(fam, s.variant)] = (fam, None)
+    for src_key, dst_key in merges.items():
         src, dst = by_key.get(src_key), by_key.get(dst_key)
         if src and dst and src.id != dst.id:
             for e in session.exec(select(Entry).where(Entry.subgenre_id == src.id)).all():

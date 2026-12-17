@@ -11,9 +11,9 @@ from .models import Copy, Entry, Game, Subgenre, utcnow
 
 # Subgéneros que usa el Excel de carriles: nombre -> (familia, variante).
 EXCEL_SUBGENRES: dict[str, tuple[str, Optional[str]]] = {
-    "JRPG moderno": ("JRPG", "moderno"),
-    "JRPG clásico (retro)": ("JRPG", "clásico retro"),
-    "JRPG clásico (PS3/360)": ("JRPG", "clásico PS3/360"),
+    "JRPG moderno": ("JRPG", None),  # Ardiel (17 dic): todos los JRPG en uno
+    "JRPG clásico (retro)": ("JRPG", None),
+    "JRPG clásico (PS3/360)": ("JRPG", None),
     "WRPG / CRPG": ("WRPG / CRPG", None),
     "SRPG / Táctico": ("SRPG / Táctico", None),
     "Dungeon crawler (DRPG)": ("Dungeon crawler", None),
