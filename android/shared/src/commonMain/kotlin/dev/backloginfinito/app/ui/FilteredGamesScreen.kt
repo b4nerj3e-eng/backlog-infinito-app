@@ -40,7 +40,18 @@ fun FilteredGamesScreen(filter: GameFilter, onBack: () -> Unit) {
   var sort by rememberSaveable { mutableStateOf(if (filter.year != null) "completed" else "name") }
   var group by rememberSaveable { mutableStateOf(if (filter.year != null) "none" else "status") }
   val data = rememberLoad(filter, sort, group) { app.api.filtered(filter, sort, group) }
+  val selection = androidx.compose.runtime.remember { Selection() }
+  var bulkOpen by androidx.compose.runtime.remember { mutableStateOf(false) }
+  val cards = data.value?.groups.orEmpty().flatMap { it.items }
+  if (bulkOpen) {
+    BulkEditSheet(selection.ids.toList(), cards, onDismiss = { bulkOpen = false }, onDone = {
+      bulkOpen = false
+      selection.clear()
+      data.reload()
+    })
+  }
   Column(Modifier.fillMaxSize()) {
+    if (selection.active) SelectionBar(selection, cards) { bulkOpen = true }
     Row(verticalAlignment = Alignment.CenterVertically) {
       IconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) {
         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Atrás")
@@ -75,7 +86,13 @@ fun FilteredGamesScreen(filter: GameFilter, onBack: () -> Unit) {
                 )
               }
             }
-            items(g.items, key = { "${g.key}-${it.id}" }) { card -> GameTile(card) { app.openGame(card.id) } }
+            items(g.items, key = { "${g.key}-${it.id}" }) { card ->
+              GameTile(
+                card,
+                selected = card.id in selection.ids,
+                onLongClick = { selection.toggle(card.id) },
+              ) { if (selection.active) selection.toggle(card.id) else app.openGame(card.id) }
+            }
           }
         }
     }

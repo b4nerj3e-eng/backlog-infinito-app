@@ -187,6 +187,9 @@ class Api(baseUrl: String, private val token: String) {
 
   suspend fun patchEntry(id: Int, changes: JsonObject): GameDetail = send("PATCH", "/api/games/$id/entry", changes)
 
+  /** Edición en bloque: {ids, changes, place, move, add_tags, remove_tags}. */
+  suspend fun bulkEdit(body: JsonObject): JsonObject = send("POST", "/api/games/bulk", body)
+
   suspend fun rematchIgdb(id: Int, igdbId: Int): GameDetail =
     send("PUT", "/api/games/$id/igdb", buildJsonObject { put("igdb_id", igdbId) })
 

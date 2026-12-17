@@ -420,7 +420,7 @@ private fun Collapsible(title: String, summary: String, startOpen: Boolean = fal
 
 /** Selector de un solo sitio (carril, lista o wishlist) en un desplegable en vez de una pared de chips. */
 @Composable
-private fun PlacePicker(place: String?, options: List<Triple<String?, String, Color>>, onPick: (String?) -> Unit) {
+internal fun PlacePicker(place: String?, options: List<Triple<String?, String, Color>>, onPick: (String?) -> Unit) {
   var open by remember { mutableStateOf(false) }
   val current = options.firstOrNull { it.first == place }
   Box {

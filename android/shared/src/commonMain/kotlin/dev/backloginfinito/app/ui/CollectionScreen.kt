@@ -1,5 +1,11 @@
 package dev.backloginfinito.app.ui
 
+import androidx.compose.foundation.layout.widthIn
+
+import androidx.compose.material.icons.outlined.CheckCircle
+
+import androidx.compose.foundation.border
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -87,6 +93,8 @@ fun CollectionScreen() {
   var view by rememberSaveable { mutableStateOf("pending") }
   var listId by rememberSaveable { mutableStateOf<Int?>(null) }
   var editing by remember { mutableStateOf<GameDetail?>(null) }
+  val selection = remember { Selection() }
+  var bulkOpen by remember { mutableStateOf(false) }
   var layout by remember { mutableStateOf(app.prefs.collectionLayout) }
   val isList = layout == "list" || layout == "detail"
 
@@ -291,12 +299,14 @@ fun CollectionScreen() {
             key = { "${g.key}-${it.id}" },
             span = { if (isList) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
           ) { card ->
-            val onLong: () -> Unit = { app.run { editing = app.api.game(card.id) } }
-            val onOpen: () -> Unit = { app.openGame(card.id) }
+            // Mantener pulsado empieza a elegir juegos (edición en bloque); mientras eliges, tocar marca o desmarca
+            val onLong: () -> Unit = { selection.toggle(card.id) }
+            val onOpen: () -> Unit = { if (selection.active) selection.toggle(card.id) else app.openGame(card.id) }
+            val sel = card.id in selection.ids
             when (layout) {
-              "list" -> GameRow(card, compact = true, deal = dealById[card.id], onLongClick = onLong, onClick = onOpen)
-              "detail" -> GameRow(card, compact = false, deal = dealById[card.id], onLongClick = onLong, onClick = onOpen)
-              else -> GameTile(card, deal = dealById[card.id], onLongClick = onLong, onClick = onOpen)
+              "list" -> GameRow(card, compact = true, deal = dealById[card.id], selected = sel, onLongClick = onLong, onClick = onOpen)
+              "detail" -> GameRow(card, compact = false, deal = dealById[card.id], selected = sel, onLongClick = onLong, onClick = onOpen)
+              else -> GameTile(card, deal = dealById[card.id], selected = sel, onLongClick = onLong, onClick = onOpen)
             }
           }
         }
@@ -306,8 +316,23 @@ fun CollectionScreen() {
       else -> item(span = { GridItemSpan(maxLineSpan) }) { Loading() }
     }
   }
+  if (selection.active) {
+    Box(Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp)) {
+      SelectionBar(selection, data.value?.groups.orEmpty().flatMap { it.items }) {
+        if (selection.ids.size == 1) app.run { editing = app.api.game(selection.ids.first()); selection.clear() } else bulkOpen = true
+      }
+    }
+  }
   }
   editing?.let { game -> EditGameSheet(game, onDismiss = { editing = null }, onSaved = { editing = null }) }
+  if (bulkOpen) {
+    val cards = data.value?.groups.orEmpty().flatMap { it.items }
+    BulkEditSheet(selection.ids.toList(), cards, onDismiss = { bulkOpen = false }, onDone = {
+      bulkOpen = false
+      selection.clear()
+      data.reload()
+    })
+  }
 }
 
 @Composable
@@ -352,10 +377,11 @@ private fun Picker(label: String, options: List<Pair<String, String>>, value: St
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun GameTile(card: GameCard, deal: Deal? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+fun GameTile(card: GameCard, deal: Deal? = null, selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
   Column(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
     Box {
       Cover(card.coverUrl, card.name, Modifier.fillMaxWidth().aspectRatio(3f / 4f), corner = 12.dp)
+      if (selected) SelectedMark(Modifier.matchParentSize())
       val hours = card.hltbMain ?: card.estimateHours
       if (hours != null) {
         Text(
@@ -430,13 +456,13 @@ private fun LayoutPicker(value: String, onPick: (String) -> Unit) {
 /** Fila de la vista en lista: compacta (nombre y datos clave) o detallada (más portada, estado y etiquetas). */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun GameRow(card: GameCard, compact: Boolean, deal: Deal? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+fun GameRow(card: GameCard, compact: Boolean, deal: Deal? = null, selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
   val hours = card.hltbMain ?: card.estimateHours
   Row(
     Modifier.fillMaxWidth()
       .clip(RoundedCornerShape(12.dp))
       .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-      .background(if (compact) Color.Transparent else Palette.surface)
+      .background(if (selected) Palette.accent.copy(alpha = 0.22f) else if (compact) Color.Transparent else Palette.surface)
       .padding(horizontal = if (compact) 2.dp else 10.dp, vertical = if (compact) 4.dp else 10.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -533,5 +559,24 @@ private fun CoverSizeBar(
     androidx.compose.material3.IconButton(onClick = { nudge(step) }, modifier = Modifier.size(36.dp)) {
       Icon(Icons.Outlined.GridView, contentDescription = "Carátulas más grandes", tint = Palette.textMuted, modifier = Modifier.size(22.dp))
     }
+  }
+}
+
+
+/** Marca de juego elegido (edición en bloque): borde y check sobre la carátula. */
+@Composable
+internal fun SelectedMark(modifier: Modifier) {
+  Box(
+    modifier
+      .clip(RoundedCornerShape(12.dp))
+      .background(Palette.accent.copy(alpha = 0.28f))
+      .border(3.dp, Palette.accent, RoundedCornerShape(12.dp))
+  ) {
+    androidx.compose.material3.Icon(
+      androidx.compose.material.icons.Icons.Outlined.CheckCircle,
+      contentDescription = "Elegido",
+      tint = Palette.accent,
+      modifier = Modifier.align(Alignment.TopStart).padding(6.dp).size(26.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Palette.background),
+    )
   }
 }

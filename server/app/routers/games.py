@@ -469,6 +469,46 @@ def move_game(game_id: int, body: Place, session: Session = Depends(get_session)
     return game_detail(session, game)
 
 
+class BulkEdit(BaseModel):
+    """Cambiar varios juegos a la vez. Solo se tocan los campos que vienen."""
+
+    ids: list[int]
+    changes: EntryPatch = EntryPatch()
+    place: Optional[str] = None
+    move: bool = False  # True: mover todos a «place» (null = fuera de todo)
+    add_tags: list[str] = []
+    remove_tags: list[str] = []
+
+
+@router.post("/games/bulk")
+def bulk_edit(body: BulkEdit, session: Session = Depends(get_session)):
+    from ..place import set_place
+
+    changes = body.changes.model_dump(exclude_unset=True)
+    done = 0
+    for game_id in dict.fromkeys(body.ids):
+        game = session.get(Game, game_id)
+        if not game:
+            continue
+        patch = dict(changes)
+        if body.add_tags or body.remove_tags:
+            entry = session.exec(select(Entry).where(Entry.game_id == game_id)).first()
+            tags = set(entry.tags or []) if entry else set()
+            tags |= {t.strip() for t in body.add_tags if t.strip()}
+            tags -= set(body.remove_tags)
+            patch["tags"] = sorted(tags, key=str.lower)
+        if patch:
+            patch_entry(game_id, EntryPatch(**patch), session)
+        if body.move:
+            try:
+                set_place(session, game, body.place)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+        done += 1
+    session.commit()
+    return {"updated": done}
+
+
 class Rematch(BaseModel):
     igdb_id: int
 

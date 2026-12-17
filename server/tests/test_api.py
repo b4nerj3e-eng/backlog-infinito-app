@@ -818,3 +818,22 @@ def test_preview_game_without_adding(client):
     assert d["name"] == "Juego Visto" and d["entry"] is None
     all_names = [g["name"] for grp in client.get("/api/games?view=all").json()["groups"] for g in grp["items"]]
     assert "Juego Visto" not in all_names
+
+
+def test_bulk_edit(client):
+    _load(client)
+    games = client.get("/api/games", params={"view": "all", "group": "none"}).json()["groups"][0]["items"][:3]
+    ids = [g["id"] for g in games]
+    subs = client.get("/api/subgenres").json()
+    out = client.post(
+        "/api/games/bulk",
+        json={"ids": ids, "changes": {"platform": "PS5", "format": "Físico", "subgenre_id": subs[0]["id"]}, "add_tags": ["Prueba"]},
+    ).json()
+    assert out["updated"] == 3
+    for gid in ids:
+        d = client.get(f"/api/games/{gid}").json()
+        main = d["copies"][0]
+        assert (main["platform"], main["format"]) == ("PS5", "Physical")
+        assert d["subgenre"]["id"] == subs[0]["id"] and "Prueba" in d["tags"]
+    client.post("/api/games/bulk", json={"ids": ids, "remove_tags": ["Prueba"]})
+    assert "Prueba" not in client.get(f"/api/games/{ids[0]}").json()["tags"]
