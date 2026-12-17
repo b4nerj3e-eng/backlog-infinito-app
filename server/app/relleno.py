@@ -127,6 +127,18 @@ def tracker_out(session: Session, tracker: Tracker, with_items: bool = False) ->
     goals = item_goals(session, tracker, items)
     done = sum(1 for i in counted if _is_done(i, tracker.kind, goals))
     nxt = next_item(items, tracker.kind, goals)
+    # Con plan por fases manda el orden de la fase en curso (p. ej. el Monk antes que el Paladin)
+    from .plans import plan_out
+
+    plan = plan_out(session, tracker)
+    if plan:
+        for block in plan["blocks"]:
+            phase = next((p for p in block["phases"] if p["id"] == block["current"]), None)
+            first = next((t for t in phase["targets"] if not t["done"]), None) if phase else None
+            pick = next((i for i in items if first and i.id == first["item_id"]), None)
+            if pick:
+                nxt = pick
+                break
     out = {
         "id": tracker.id,
         "title": tracker.title or (game.name if game else ""),
@@ -148,9 +160,7 @@ def tracker_out(session: Session, tracker: Tracker, with_items: bool = False) ->
 
         src = source_for(out["title"]) or (source_for(game.name) if game else None)
         out["profile"] = load_profile(session, src) if src else None
-        from .plans import plan_out
-
-        out["plan"] = plan_out(session, tracker)
+        out["plan"] = plan
     return out
 
 
