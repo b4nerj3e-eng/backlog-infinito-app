@@ -42,12 +42,14 @@ def _platforms(raw: list[dict] | None) -> list[str]:
 
 
 def parse_search_result(raw: dict) -> dict:
+    from ..platforms import canonical_igdb
+
     return {
         "igdb_id": raw["id"],
         "name": raw.get("name"),
         "release_date": _release(raw.get("first_release_date")),
         "cover_url": image((raw.get("cover") or {}).get("image_id")),
-        "platforms": _platforms(raw.get("platforms")),
+        "platforms": list(dict.fromkeys(p for p in (canonical_igdb(x) for x in _platforms(raw.get("platforms"))) if p)),
         "rating": raw.get("total_rating"),
     }
 

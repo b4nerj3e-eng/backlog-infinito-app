@@ -238,15 +238,27 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
 
       if (destination != "wishlist") {
         Section("Plataforma") {
-          val options = (known.value?.platforms.orEmpty().map { it.name } + result.platforms).distinct()
-          SearchableField("Lo tienes en", platform, options, { platform = it }, Modifier.fillMaxWidth())
-          SearchableField("Lo juegas en (opcional)", playPlatform, options, { playPlatform = it }, Modifier.fillMaxWidth())
-        }
-        Section("Formato y tienda") {
+          // Solo las plataformas en las que salió según IGDB (si IGDB no dice ninguna, todas)
+          val igdbPlats = result.platforms
+          val options = if (igdbPlats.isEmpty()) known.value?.platforms.orEmpty().map { it.name } else (igdbPlats + "Streaming").distinct()
+          SearchableField(if (igdbPlats.isEmpty()) "Plataforma" else "Plataforma (las de IGDB)", platform, options, { platform = it }, Modifier.fillMaxWidth())
+          if (igdbPlats.isNotEmpty() && platform.isNotBlank() && igdbPlats.none { it.equals(platform.trim(), ignoreCase = true) } &&
+            !platform.trim().equals("Streaming", ignoreCase = true)) {
+            Text("Según IGDB no salió en ${platform.trim()}: ${igdbPlats.joinToString(", ")}.", color = Palette.warning, fontSize = 12.sp)
+          }
           FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             formats.forEach { f -> FilterChip(selected = format == f, onClick = { format = f }, label = { Text(f) }) }
           }
-          SearchableField("Tienda o servicio", service, known.value?.services.orEmpty().map { it.name }, { service = it }, Modifier.fillMaxWidth())
+          if (format != "Físico") {
+            SearchableField("Tienda o servicio", service, known.value?.services.orEmpty().map { it.name }, { service = it }, Modifier.fillMaxWidth())
+          }
+          var showPlayOn by remember { mutableStateOf(false) }
+          if (showPlayOn) {
+            val all = (known.value?.platforms.orEmpty().map { it.name } + igdbPlats).distinct()
+            SearchableField("Lo juegas en (si es otra, p. ej. Steam Deck)", playPlatform, all, { playPlatform = it }, Modifier.fillMaxWidth())
+          } else {
+            androidx.compose.material3.TextButton(onClick = { showPlayOn = true }) { Text("Lo juego en otra plataforma (Steam Deck, emulador…)") }
+          }
         }
       }
 
@@ -288,7 +300,7 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
                     platform = platform.ifBlank { null }.takeIf { destination != "wishlist" },
                     playPlatform = playPlatform.ifBlank { null }.takeIf { destination != "wishlist" },
                     format = format.takeIf { destination != "wishlist" },
-                    service = service.ifBlank { null },
+                    service = service.ifBlank { null }.takeIf { format != "Físico" },
                     subgenreId = subgenreId,
                   )
                 )

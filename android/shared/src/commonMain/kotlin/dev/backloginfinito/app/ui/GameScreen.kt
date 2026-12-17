@@ -518,7 +518,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
           name = game.name,
           releaseDate = game.releaseDate,
           coverUrl = game.coverUrl,
-          platforms = game.platforms,
+          platforms = game.igdbPlatforms,
           gameId = game.id,
         ),
       onDismiss = { addSheet = false },
