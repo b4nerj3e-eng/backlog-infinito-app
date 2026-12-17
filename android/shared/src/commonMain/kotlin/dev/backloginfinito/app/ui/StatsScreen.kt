@@ -100,7 +100,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statsContent(s: Stats
             value = r.pending.toFloat() / max,
             color = chipColor(r.label),
             trailing = "${r.pending} · ${fmtThousands(r.hoursLeft)} h",
-            onClick = r.id?.let { id -> { open(GameFilter(title = r.label, subgenreId = id)) } },
+            onClick = r.id?.let { id -> { open(GameFilter(title = "${r.label} · pendientes", view = "pending", subgenreId = id)) } },
           )
         }
       }
