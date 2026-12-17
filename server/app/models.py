@@ -1,0 +1,284 @@
+"""Modelo de datos.
+
+Un juego (Game) guarda los datos públicos (IGDB, HLTB, SteamGridDB) y lo que el
+usuario sabe de él (Entry). Las copias (Copy) dicen dónde lo tiene y dónde lo
+juega. Los carriles (Lane) son los huecos de "jugando" con su cola (LaneItem).
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from enum import Enum
+from typing import Optional
+
+from sqlalchemy import JSON, Column
+from sqlmodel import Field, SQLModel
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+class Status(str, Enum):
+    pendiente = "pendiente"
+    jugando = "jugando"
+    pausado = "pausado"
+    terminado = "terminado"
+    completado = "completado"
+    abandonado = "abandonado"
+
+
+class Game(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    igdb_id: Optional[int] = Field(default=None, index=True, unique=True)
+    name: str = Field(index=True)
+    release_date: Optional[date] = None
+    # Si este juego viene dentro de un pack o es un DLC: el juego "padre".
+    part_of_id: Optional[int] = Field(default=None, index=True)
+
+    # Datos de IGDB (caché).
+    summary: Optional[str] = None
+    storyline: Optional[str] = None
+    cover_url: Optional[str] = None
+    # Portada elegida a mano; manda sobre las automáticas y no se pisa al refrescar.
+    custom_cover_url: Optional[str] = None
+    background_url: Optional[str] = None
+    genres: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    themes: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    platforms: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    developers: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    screenshots: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    # [{"youtube_id": "...", "name": "..."}]
+    videos: list[dict] = Field(default_factory=list, sa_column=Column(JSON))
+    # [{"igdb_id": 1, "name": "...", "cover_url": "..."}]
+    similar: list[dict] = Field(default_factory=list, sa_column=Column(JSON))
+    rating: Optional[float] = None
+    igdb_fetched_at: Optional[datetime] = None
+
+    # Duraciones en horas (HLTB, o IGDB como respaldo).
+    hltb_id: Optional[int] = None
+    hltb_main: Optional[float] = None
+    hltb_extra: Optional[float] = None
+    hltb_complete: Optional[float] = None
+    hltb_source: Optional[str] = None  # "hltb" | "igdb"
+    hltb_fetched_at: Optional[datetime] = None
+
+    # Arte de SteamGridDB, si hay clave.
+    grid_url: Optional[str] = None
+    hero_url: Optional[str] = None
+    sgdb_fetched_at: Optional[datetime] = None
+
+    # Precio en IsThereAnyDeal (solo wishlist): {"price", "regular", "cut", "currency", "shop", "url", "low", "low_shop"}
+    itad_id: Optional[str] = None
+    itad_slug: Optional[str] = None
+    deal: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+    deal_fetched_at: Optional[datetime] = None
+
+
+class Subgenre(SQLModel, table=True):
+    """Subgénero en dos niveles: familia (JRPG) y variante opcional (moderno)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    family: str = Field(index=True)
+    variant: Optional[str] = None
+    color: Optional[str] = None
+
+    @property
+    def label(self) -> str:
+        return f"{self.family} · {self.variant}" if self.variant else self.family
+
+
+class Entry(SQLModel, table=True):
+    """Lo que el usuario sabe de un juego. Uno por juego."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    game_id: int = Field(foreign_key="game.id", unique=True, index=True)
+    in_collection: bool = False
+    wishlist: bool = False
+    favourite: bool = False
+    preorder: bool = False
+    status: Status = Status.pendiente
+    subgenre_id: Optional[int] = Field(default=None, foreign_key="subgenre.id")
+    tags: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    priority: Optional[str] = None  # Alta, Media, Baja
+    hours_played: float = 0.0
+    # Estimación propia en horas; si falta se usa HLTB historia.
+    estimate_hours: Optional[float] = None
+    completion_date: Optional[date] = None
+    # Tu nota en medias estrellas: 1..10 (10 = cinco estrellas) y un comentario opcional.
+    rating: Optional[int] = None
+    review: Optional[str] = None
+    notes: Optional[str] = None
+    added_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+    # De dónde salen las horas jugadas: None = automático (de la tienda si está enlazado), "manual".
+    playtime_source: Optional[str] = None
+
+
+
+class Copy(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    entry_id: int = Field(foreign_key="entry.id", index=True)
+    platform: Optional[str] = None  # donde lo tienes (PS5, Steam...)
+    play_platform: Optional[str] = None  # donde lo juegas (Steam Deck, Retroid...)
+    format: Optional[str] = None  # Digital | Physical
+    service: Optional[str] = None  # PSN, Steam, Nintendo eShop...
+    kind: str = "principal"  # principal | dlc | bundled
+    edition: Optional[str] = None
+
+
+class GameList(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(index=True, unique=True)
+    # Reserva, Relleno y Abandonados tienen un papel especial en los carriles.
+    role: Optional[str] = None  # reserva | relleno | abandonados
+    external_id: Optional[str] = None
+
+
+class ListItem(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    list_id: int = Field(foreign_key="gamelist.id", index=True)
+    game_id: int = Field(foreign_key="game.id", index=True)
+    position: int = 0
+    notes: Optional[str] = None
+
+
+class Lane(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    code: str = Field(index=True, unique=True)  # C1..C6
+    name: Optional[str] = None
+    position: int = 0
+    color: Optional[str] = None
+
+
+class LaneItem(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    lane_id: int = Field(foreign_key="lane.id", index=True)
+    game_id: int = Field(foreign_key="game.id", index=True)
+    position: int = 0
+    done: bool = False
+    done_at: Optional[date] = None
+    notes: Optional[str] = None
+
+
+class PlaySession(SQLModel, table=True):
+    """Una sesión de juego: qué día, cuánto y una nota opcional («capítulo 4»)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    game_id: int = Field(foreign_key="game.id", index=True)
+    day: date = Field(index=True)
+    minutes: int = 0
+    note: Optional[str] = None
+    # manual | tiendas (propuesta a partir de las horas de Steam/PSN)
+    source: str = "manual"
+    # Las propuestas de tiendas esperan a que digas sí o no
+    confirmed: bool = True
+    # Si al apuntarla se sumaron las horas al juego (para restarlas al borrarla)
+    added_hours: bool = False
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class AppSetting(SQLModel, table=True):
+    key: str = Field(primary_key=True)
+    value: str
+
+
+class StoreGame(SQLModel, table=True):
+    """Juegos de tus tiendas (Steam), para avisarte de las compras nuevas."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    store: str = Field(index=True)  # steam
+    store_id: str = Field(index=True)
+    name: str
+    first_seen: datetime = Field(default_factory=utcnow)
+    # baseline: ya estaba al conectar la tienda; no se avisa.
+    baseline: bool = False
+    # handled: ya decidiste (añadido o ignorado).
+    handled: bool = False
+    # Horas jugadas según la tienda y juego de la colección al que corresponde.
+    playtime_minutes: Optional[int] = None
+    game_id: Optional[int] = Field(default=None, index=True)
+
+
+# --- Fase 2: Relleno (checklists de MMO y gachas) y objetivos ---
+
+
+class Tracker(SQLModel, table=True):
+    """Progreso de un juego de Relleno: expansiones, zonas, capítulos o personajes con nivel."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    game_id: int = Field(foreign_key="game.id", index=True)
+    title: Optional[str] = None  # por defecto, el nombre del juego
+    kind: str = "checklist"  # checklist | levels
+    notes: Optional[str] = None
+    # Rotación semanal: en qué semana del ciclo le toca (1..N). None = fuera de la rotación.
+    rotation_week: Optional[int] = None
+    # Objetivo diario (p. ej. "1 nivel", "Planning WoW").
+    daily_goal: Optional[str] = None
+    position: int = 0
+    archived: bool = False
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class TrackerItem(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    tracker_id: int = Field(foreign_key="tracker.id", index=True)
+    position: int = 0
+    section: Optional[str] = None  # expansión, volumen, rol...
+    name: str
+    note: Optional[str] = None
+    status: str = "pendiente"  # pendiente | en_curso | hecho | descartado
+    level: Optional[int] = None  # nivel actual (personajes, clases)
+    target: Optional[int] = None  # nivel meta
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class Goal(SQLModel, table=True):
+    """Objetivo de un mes (month 1-12) o del año entero (month None)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    year: int = Field(index=True)
+    month: Optional[int] = Field(default=None, index=True)
+    category: str = "Backlog"  # Backlog | Relleno | Con ganas | lo que quieras
+    text: str
+    game_id: Optional[int] = Field(default=None, foreign_key="game.id")
+    done: bool = False
+    position: int = 0
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class PlanPhase(SQLModel, table=True):
+    """Fase de un plan (FF14 por clases, WoW Forever por personajes). Las fases de un mismo bloque van en orden."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    tracker_id: int = Field(foreign_key="tracker.id", index=True)
+    block: Optional[str] = None  # FF14: "Fases 1-6" / "Fases 7-12"; None = un solo bloque
+    number: int = 0
+    title: str = ""
+    rule: Optional[str] = None  # cómo se juega esta fase
+    target: Optional[int] = None  # meta común (WoW: todos a 20)
+    done: bool = False  # marcada a mano como cumplida
+
+
+class PlanTarget(SQLModel, table=True):
+    """Objetivo de un elemento del seguimiento en una fase: nivel y orden."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    phase_id: int = Field(foreign_key="planphase.id", index=True)
+    item_id: int = Field(foreign_key="trackeritem.id", index=True)
+    target: Optional[int] = None
+    order: Optional[int] = None
+    done: bool = False  # marcado como OK aunque el nivel no llegue (o N/A)
+    skip: bool = False  # N/A: esta clase no juega esta fase
+
+
+class PlanStep(SQLModel, table=True):
+    """Paso a paso: qué hacer en cada sesión."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    tracker_id: int = Field(foreign_key="tracker.id", index=True)
+    number: int = 0
+    phase: Optional[str] = None
+    who: Optional[str] = None
+    text: str = ""
+    done: bool = False
+    done_at: Optional[datetime] = None

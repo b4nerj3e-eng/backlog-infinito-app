@@ -1,0 +1,820 @@
+from datetime import date
+
+from .conftest import FIXTURES
+from .excel_fixture import build_excel
+
+
+def _load(client):
+    files = {
+        "collection": ("c.csv", (FIXTURES / "GameCollection.csv").read_bytes(), "text/csv"),
+        "wishlist": ("w.csv", (FIXTURES / "Wishlist.csv").read_bytes(), "text/csv"),
+        "lists": ("l.csv", (FIXTURES / "Lists.csv").read_bytes(), "text/csv"),
+    }
+    r = client.post("/api/import/infinite-backlog", files=files)
+    assert r.status_code == 200, r.text
+    r = client.post("/api/import/carriles", files={"file": ("x.xlsx", build_excel(), "application/octet-stream")})
+    assert r.status_code == 200, r.text
+
+
+def test_health_is_public(client):
+    client.headers.pop("Authorization")
+    assert client.get("/health").json() == {"ok": True}
+
+
+def test_token_required(client):
+    client.headers.pop("Authorization")
+    assert client.get("/api/lanes").status_code == 401
+    assert client.get("/api/lanes", headers={"Authorization": "Bearer otro"}).status_code == 401
+
+
+def test_lanes_and_finishing_a_game(client):
+    _load(client)
+    data = client.get("/api/lanes", params={"today": "2026-12-12"}).json()
+    assert data["hours_per_day"] == 2
+    assert data["pending"] == 4
+    c1 = data["lanes"][0]
+    assert c1["code"] == "C1"
+    assert c1["current"]["name"] == "Star Wars Outlaws"
+    assert c1["current"]["end"] == "2026-12-31"
+    assert data["next_to_finish"]["code"] == "C1"
+    assert data["next_to_finish"]["next_game"] == "Tales of Vesperia: Definitive Edition"
+
+    item_id = c1["current"]["item_id"]
+    data = client.post(f"/api/lanes/items/{item_id}/done", json={"finished_on": "2026-12-20"}).json()
+    c1 = data["lanes"][0]
+    assert c1["current"]["name"] == "Tales of Vesperia: Definitive Edition"
+    assert c1["current"]["status"] == "jugando"
+    game = client.get(f"/api/games/{c1['items'][0]['id']}").json()
+    assert game["status"] == "terminado"
+    assert game["lane"]["done"] is True
+
+    data = client.post(f"/api/lanes/items/{item_id}/undo").json()
+    assert data["lanes"][0]["current"]["name"] == "Star Wars Outlaws"
+
+
+def test_reorder_and_move_between_lanes(client):
+    _load(client)
+    lanes = client.get("/api/lanes").json()["lanes"]
+    c1_ids = [i["item_id"] for i in lanes[0]["items"]]
+    data = client.put("/api/lanes/C1/order", json={"item_ids": list(reversed(c1_ids))}).json()
+    assert data["lanes"][0]["current"]["name"] == "Tales of Vesperia: Definitive Edition"
+
+    data = client.patch(f"/api/lanes/items/{c1_ids[0]}", json={"lane_code": "C2", "position": 1}).json()
+    assert data["lanes"][1]["current"]["name"] == "Star Wars Outlaws"
+    assert len(data["lanes"][0]["items"]) == 1
+
+
+def test_suggestions_skip_busy_subgenres(client):
+    _load(client)
+    # C1 juega Outlaws (Mundo abierto); C2 juega Tactics Ogre (SRPG).
+    res = client.get("/api/lanes/C1/suggestions").json()["results"]
+    names = [r["name"] for r in res]
+    assert names[0] == "Ys IX: Monstrum Nox"  # Reserva, prioridad alta
+    assert "Anonymous;Code" in names and "Granblue Fantasy: Relink" in names
+    assert all(r["subgenre"] is None or r["subgenre"]["family"] != "SRPG / Táctico" for r in res)
+
+
+def test_collection_grouping_and_sorting(client):
+    _load(client)
+    data = client.get("/api/games", params={"view": "pending", "group": "family", "sort": "hltb"}).json()
+    keys = [g["key"] for g in data["groups"]]
+    assert "JRPG" in keys
+    names = {i["name"] for g in data["groups"] for i in g["items"]}
+    # Lo que se está jugando en un carril no sale en Pendientes, sino en Jugando.
+    assert "Tactics Ogre: Reborn" not in names
+    playing = client.get("/api/games", params={"view": "playing", "group": "none"}).json()
+    assert "Tactics Ogre: Reborn" in {i["name"] for i in playing["groups"][0]["items"]}
+    assert all(item["kind"] != "dlc" for g in data["groups"] for item in g["items"])
+
+    data = client.get("/api/games", params={"view": "pending", "group": "none", "sort": "hltb"}).json()
+    hours = [i["estimate_hours"] for i in data["groups"][0]["items"] if i["estimate_hours"] is not None]
+    assert hours == sorted(hours)
+
+    data = client.get("/api/games", params={"view": "wishlist", "group": "none"}).json()
+    assert {i["name"] for i in data["groups"][0]["items"]} == {"Anonymous;Code", "Granblue Fantasy: Relink"}
+
+    data = client.get("/api/games", params={"view": "all", "tag": "SteamDeck", "group": "none"}).json()
+    assert data["count"] == 1
+
+    lists = client.get("/api/lists").json()
+    reserva = next(l for l in lists if l["role"] == "reserva")
+    data = client.get("/api/games", params={"list_id": reserva["id"], "group": "none", "sort": "name"}).json()
+    assert data["count"] == 2
+
+
+def test_add_game_from_search_into_a_lane(client, fake_metadata):
+    igdb, hltb_times, _ = fake_metadata
+    igdb.games[999] = {"name": "Tales of Arise", "genres": ["Role-playing (RPG)"], "summary": "Dos mundos."}
+    hltb_times["Tales of Arise"] = {"hltb_id": 1, "main": 34.5, "extra": 51.0, "complete": 90.0}
+    _load(client)
+
+    found = client.get("/api/search", params={"q": "arise"}).json()["results"]
+    assert found[0]["igdb_id"] == 999 and found[0]["in_collection"] is False
+
+    subs = client.get("/api/subgenres").json()
+    jrpg = next(s for s in subs if s["label"] == "JRPG · moderno")
+    r = client.post(
+        "/api/games",
+        json={"igdb_id": 999, "destination": "lane", "lane_code": "C2", "platform": "PS5", "format": "Digital", "service": "PSN", "subgenre_id": jrpg["id"]},
+    )
+    assert r.status_code == 201, r.text
+    game_id = r.json()["id"]
+
+    game = client.get(f"/api/games/{game_id}").json()
+    assert game["summary"] == "Dos mundos."  # relleno en segundo plano
+    assert game["hltb"]["main"] == 34.5 and game["hltb"]["source"] == "hltb"
+    assert game["lane"]["code"] == "C2"
+    assert game["copies"][0]["service"] == "PSN"
+
+    found = client.get("/api/search", params={"q": "arise"}).json()["results"]
+    assert found[0]["in_collection"] is True and found[0]["lane"] == "C2"
+
+
+def test_hltb_falls_back_to_igdb_time_to_beat(client, fake_metadata):
+    igdb, _, _ = fake_metadata
+    igdb.games[777] = {"name": "Juego raro", "_ttb": {"main": 12.0, "extra": 15.0, "complete": 20.0}}
+    r = client.post("/api/games", json={"igdb_id": 777, "destination": "wishlist"})
+    game = client.get(f"/api/games/{r.json()['id']}").json()
+    assert game["hltb"]["main"] == 12.0 and game["hltb"]["source"] == "igdb"
+    assert game["wishlist"] is True and game["in_collection"] is False
+
+
+def test_patch_entry_and_settings(client):
+    _load(client)
+    lanes = client.get("/api/lanes", params={"today": "2026-12-12"}).json()
+    outlaws = lanes["lanes"][0]["current"]
+    game = client.patch(f"/api/games/{outlaws['id']}/entry", json={"add_hours": 9.5}).json()
+    assert game["entry"]["hours_played"] == 9.5
+    assert game["remaining_hours"] == 9.5
+
+    lanes = client.get("/api/lanes", params={"today": "2026-12-12"}).json()
+    assert lanes["lanes"][0]["current"]["end"] == "2026-12-22"  # quedan 9,5 h a 1 h/día
+
+    assert client.put("/api/settings", json={"hours_per_day": 4}).json()["hours_per_day"] == 4
+    lanes = client.get("/api/lanes", params={"today": "2026-12-12"}).json()
+    assert lanes["lanes"][0]["current"]["end"] == "2026-12-17"  # 9,5 h a 2 h/día = 4,75 días
+
+    r = client.patch(f"/api/games/{outlaws['id']}/entry", json={"subgenre_id": 9999})
+    assert r.status_code == 422
+
+
+def test_edit_any_game_from_a_list(client):
+    _load(client)
+    lists = client.get("/api/lists").json()
+    reserva = next(gl for gl in lists if gl["role"] == "reserva")
+    item = client.get(f"/api/lists/{reserva['id']}").json()["items"][0]
+    sub = client.post("/api/subgenres", json={"family": "Roguelike", "variant": "deckbuilder"}).json()
+
+    game = client.patch(
+        f"/api/games/{item['id']}/entry",
+        json={"subgenre_id": sub["id"], "tags": [" Deck ", "deck", "PSPlus"], "platform": "PS5", "play_platform": "Steam Deck", "priority": "Alta"},
+    ).json()
+    assert game["subgenre"]["label"] == "Roguelike · deckbuilder"
+    assert game["priority"] == "Alta"
+    assert set(game["tags"]) >= {"Deck", "PSPlus"} and " Deck " not in game["tags"]
+    main = game["copies"][0]
+    assert main["platform"] == "PS5" and main["play_platform"] == "Steam Deck"
+
+    game = client.patch(f"/api/games/{item['id']}/entry", json={"play_platform": ""}).json()
+    assert game["copies"][0]["play_platform"] is None
+
+
+def test_metadata_job_keeps_going_after_a_failure(client, fake_metadata):
+    from app.metadata import jobs
+
+    _, hltb_times, service = fake_metadata
+    calls = []
+
+    async def flaky(name, year=None):
+        calls.append(name)
+        if len(calls) == 1:
+            raise RuntimeError("HLTB caído")
+        return {"hltb_id": 1, "main": 10.0, "extra": 12.0, "complete": 15.0}
+
+    service.hltb_lookup = flaky
+    _load(client)
+    assert len(calls) > 1  # siguió con el resto tras el fallo
+    games = [g for grp in client.get("/api/games", params={"view": "all"}).json()["groups"] for g in grp["items"]]
+    assert any(g["hltb_main"] == 10.0 for g in games)
+
+    calls.clear()
+    jobs.status["failed"] = 0
+    import asyncio
+
+    asyncio.run(jobs.enrich_in_background([games[0]["id"], games[1]["id"]], force=True))
+    assert jobs.status["failed"] == 1 and "HLTB caído" in jobs.status["last_error"]
+    assert jobs.status["done"] == 2
+
+    r = client.post("/api/metadata/refresh", params={"force": "true"})
+    assert r.status_code == 202
+    st = client.get("/api/metadata/status").json()
+    assert st["running"] is False and st["total"] == st["done"] and st["total"] > 1
+
+
+def test_choose_alternative_cover(client, fake_metadata):
+    igdb, _, service = fake_metadata
+    service.sgdb.configured = True
+    igdb.games[555] = {"name": "Persona 3 Reload", "cover_url": "https://igdb.example/p3.jpg"}
+    gid = client.post("/api/games", json={"igdb_id": 555, "destination": "collection"}).json()["id"]
+
+    covers = client.get(f"/api/games/{gid}/covers").json()
+    urls = [o["url"] for o in covers["options"]]
+    assert urls[0] == "https://igdb.example/p3.jpg" and "https://sgdb.example/2.png" in urls
+    assert covers["custom"] is False
+
+    game = client.put(f"/api/games/{gid}/cover", json={"url": "https://sgdb.example/2.png"}).json()
+    assert game["cover_url"] == "https://sgdb.example/2.png"
+    client.post(f"/api/games/{gid}/refresh")  # refrescar no pisa la elegida
+    assert client.get(f"/api/games/{gid}").json()["cover_url"] == "https://sgdb.example/2.png"
+
+    game = client.put(f"/api/games/{gid}/cover", json={"url": None}).json()
+    assert game["cover_url"] == "https://igdb.example/p3.jpg"
+    assert client.put(f"/api/games/{gid}/cover", json={"url": "file:///etc/passwd"}).status_code == 422
+
+
+def test_old_database_gets_new_columns():
+    from sqlalchemy import inspect
+    from sqlalchemy.pool import StaticPool
+    from sqlmodel import create_engine
+
+    from app import db
+
+    eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    with eng.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE game (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL)")
+    db.set_engine(eng)
+    try:
+        db.init_db()
+        cols = {c["name"] for c in inspect(eng).get_columns("game")}
+        assert "custom_cover_url" in cols and "hltb_main" in cols
+    finally:
+        db.set_engine(None)
+
+
+def test_platforms_stats_and_backup_roundtrip(client, tmp_path):
+    _load(client)
+    plats = client.get("/api/platforms").json()
+    names = [p["name"] for p in plats["platforms"]]
+    assert "Steam Deck" in names and "PS5" in names
+    assert plats["platforms"][0]["games"] >= plats["platforms"][-1]["games"]
+
+    st = client.get("/api/stats", params={"today": "2026-12-12"}).json()
+    assert st["totals"]["collection"] > 0 and st["totals"]["pending"] > 0
+    assert len(st["evolution"]) == 24 and st["evolution"][-1]["month"] == "2026-12"
+    assert any(r["label"].startswith("JRPG") for r in st["by_subgenre"])
+
+    r = client.get("/api/backup")
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    dump = r.json()
+    n_games = len(dump["tables"]["game"])
+    before = client.get("/api/lanes", params={"today": "2026-12-12"}).json()
+
+    some = dump["tables"]["game"][0]["id"]
+    client.patch(f"/api/games/{some}/entry", json={"notes": "cambio que se perderá"})
+    r = client.post("/api/backup/restore", files={"file": ("b.json", r.content, "application/json")})
+    assert r.status_code == 200, r.text
+    assert r.json()["restored"]["game"] == n_games
+    after = client.get("/api/lanes", params={"today": "2026-12-12"}).json()
+    assert after["remaining_hours"] == before["remaining_hours"]
+    assert client.get(f"/api/games/{some}").json()["entry"]["notes"] != "cambio que se perderá"
+
+    bad = client.post("/api/backup/restore", files={"file": ("b.json", b'{"x": 1}', "application/json")})
+    assert bad.status_code == 422
+
+
+def test_clashes_and_play_now(client):
+    _load(client)
+    lanes = client.get("/api/lanes", params={"today": "2026-12-12"}).json()
+    for lane in lanes["lanes"]:
+        for it in lane["items"]:
+            assert isinstance(it["clashes"], list)
+    sug = client.get("/api/lanes/C1/suggestions").json()
+    assert "busy" in sug and sug["current"] is not None
+    if sug["results"]:
+        pick = sug["results"][0]["id"]
+        out = client.post("/api/lanes/C1/items", json={"game_id": pick, "now": True}).json()
+        c1 = next(l for l in out["lanes"] if l["code"] == "C1")
+        assert c1["current"]["id"] == pick
+
+
+def test_wishlist_deals(client):
+    from app import deals
+
+    class FakeITAD:
+        configured = True
+        country = "ES"
+
+        async def lookup(self, title):
+            return {"id": f"id-{title}", "slug": title.lower().replace(" ", "-"), "title": title}
+
+        async def prices(self, ids):
+            return {
+                i: {"price": 9.99, "regular": 39.99, "cut": 75, "currency": "EUR", "shop": "Steam", "url": "https://x", "low": 9.99}
+                for i in ids[:1]
+            }
+
+    deals.set_client(FakeITAD())
+    try:
+        _load(client)
+        out = client.get("/api/deals").json()
+        assert out["configured"] is True and out["games"]
+        first = out["games"][0]
+        assert first["deal"]["cut"] == 75 and first["deal"]["at_low"] is True
+        assert first["deal"]["itad_url"].startswith("https://isthereanydeal.com/game/")
+        detail = client.get(f"/api/games/{first['id']}").json()
+        assert detail["deal"]["shop"] == "Steam"
+    finally:
+        deals.set_client(None)
+
+
+def test_rating_review_on_finish(client):
+    _load(client)
+    lanes = client.get("/api/lanes", params={"today": "2026-12-12"}).json()
+    cur = lanes["lanes"][0]["current"]
+    r = client.post(f"/api/lanes/items/{cur['item_id']}/done", json={"rating": 9, "review": "  Muy bueno  "})
+    assert r.status_code == 200, r.text
+    game = client.get(f"/api/games/{cur['id']}").json()
+    assert game["entry"]["rating"] == 9 and game["entry"]["review"] == "Muy bueno"
+    assert client.post(f"/api/lanes/items/{cur['item_id']}/done", json={"rating": 11}).status_code == 422
+    game = client.patch(f"/api/games/{cur['id']}/entry", json={"clear_rating": True}).json()
+    assert game["entry"]["rating"] is None
+    assert "rating" in client.get("/api/stats").json()["totals"]
+
+
+def test_new_steam_purchases(client):
+    from app import stores
+
+    library = [{"store_id": "1", "name": "Hades"}, {"store_id": "2", "name": "Celeste"}]
+
+    async def fake():
+        return list(library)
+
+    stores.set_fetcher(fake)
+    try:
+        first = client.post("/api/stores/sync").json()
+        assert first["new"] == 0 and first["games"] == []  # lo que ya tenías no avisa
+        library.append({"store_id": "3", "name": "Hollow Knight: Silksong"})
+        out = client.post("/api/stores/sync").json()
+        assert out["new"] == 1 and out["games"][0]["name"] == "Hollow Knight: Silksong"
+        assert out["games"][0]["url"].endswith("/app/3/")
+        gid = out["games"][0]["id"]
+        assert client.post(f"/api/stores/{gid}/handled").json()["games"] == []
+        assert client.post("/api/stores/sync").json()["new"] == 0
+    finally:
+        stores.set_fetcher(None)
+
+
+def test_web_and_image_proxy(client, tmp_path, monkeypatch):
+    from app import web
+
+    monkeypatch.setattr(web, "web_dir", lambda: tmp_path)
+    assert client.get("/img", params={"u": "https://evil.example/x.png"}).status_code == 400
+    r = client.get("/web", follow_redirects=False)
+    assert r.status_code == 200 and 'url=web/' in r.text
+    r = client.get("/web/")
+    assert r.status_code == 503 and "actualizar.sh" in r.text
+
+
+def test_packs_show_their_games_once_and_stats_match(client):
+    header = (FIXTURES / "GameCollection.csv").read_text().splitlines()[0]
+    rows = [
+        '138763,"Saviors of Sapphire Wings/Stranger of Sword City Revisited",2021-03-16,,,Nintendo Switch,,Playing,Unfinished,Owned,,,Digital,Nintendo eShop',
+        '117732,"Saviors of Sapphire Wings",2019-07-11,,,,Bundled Game,,Unfinished',
+        '21880,"Stranger of Sword City Revisited",2019-07-11,,,,Bundled Game,,Beaten',
+        '1,"Suelto",2020-01-01,,,Windows PC,,No Status,No Status,Owned',
+    ]
+    csv = header + "\n" + "\n".join(rows) + "\n"
+    r = client.post("/api/import/infinite-backlog", files={"collection": ("c.csv", csv.encode(), "text/csv")})
+    assert r.status_code == 200, r.text
+
+    def names(view):
+        data = client.get("/api/games", params={"view": view, "group": "none"}).json()
+        return sorted(i["name"] for g in data["groups"] for i in g["items"])
+
+    assert names("pending") == []  # Pendientes = cola de los carriles (aquí no hay carriles)
+    assert names("all") == ["Saviors of Sapphire Wings", "Stranger of Sword City Revisited", "Suelto"]
+    assert names("done") == ["Stranger of Sword City Revisited"]
+    totals = client.get("/api/stats").json()["totals"]
+    assert (totals["pending"], totals["finished"], totals["collection"]) == (0, 1, 3)
+
+
+def _objetivos_xlsx() -> bytes:
+    import io
+
+    from openpyxl import Workbook
+    from openpyxl.styles import PatternFill
+
+    green = PatternFill("solid", fgColor="FFC6EFCE")
+    yellow = PatternFill("solid", fgColor="FFFFEB9C")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GW2"
+    ws.append(["Expansión", "Observaciones"])
+    ws.append(["Personal Story"])
+    ws.append(["Heart of Thorns", "falta un punto"])
+    ws.append(["Path of Fire"])
+    ws["A2"].fill = green
+    ws["A3"].fill = yellow
+    ws = wb.create_sheet("Objetivos 2026")
+    ws.append(["1", "Enero", "Febrero"])
+    ws.append(["Backlog", "Starfield\nTactics Ogre: Reborn", "N/A"])
+    ws["B2"].fill = green
+    ws = wb.create_sheet("Objetivos globales")
+    ws.append(["Semana", "MMO", "Objetivo actual"])
+    ws.append([1, "GW2", "HoT"])
+    ws.append([None, None, None])
+    ws.append(["Check", "Juego", "Objetivo"])
+    ws.append([None, "GW2", "1 mapa"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_relleno_trackers_goals_and_import(client):
+    _load(client)
+    r = client.post("/api/import/objetivos", files={"file": ("o.xlsx", _objetivos_xlsx(), "application/octet-stream")})
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    assert rep["trackers"] == {"Guild Wars 2": 3} and rep["goals"] == 2 and rep["rotation_weeks"] == 1
+
+    rel = client.get("/api/relleno").json()
+    gw2 = rel["trackers"][0]
+    assert (gw2["done"], gw2["total"], gw2["next"]["name"]) == (1, 3, "Heart of Thorns")
+    assert gw2["daily_goal"] == "1 mapa" and [t["id"] for t in rel["this_week"]] == [gw2["id"]]
+
+    detail = client.get(f"/api/trackers/{gw2['id']}").json()
+    hot = detail["items"][1]
+    assert hot["status"] == "en_curso" and hot["note"] == "falta un punto"
+    detail = client.patch(f"/api/tracker-items/{hot['id']}", json={"status": "hecho"}).json()
+    assert detail["done"] == 2 and detail["next"]["name"] == "Path of Fire"
+
+    # Seguimiento por niveles
+    game_id = client.get("/api/games", params={"view": "all", "group": "none"}).json()["groups"][0]["items"][0]["id"]
+    t = client.post("/api/trackers", json={"game_id": game_id, "kind": "levels"}).json()
+    t = client.post(f"/api/trackers/{t['id']}/items", json={"name": "Paladín", "level": 28, "target": 30}).json()
+    item = t["items"][0]
+    t = client.patch(f"/api/tracker-items/{item['id']}", json={"add_levels": 2}).json()
+    assert t["items"][0]["level"] == 30 and t["done"] == 1
+
+    goals = client.get("/api/goals", params={"year": 2026}).json()
+    jan = goals["months"][0]["goals"]
+    assert [g["text"] for g in jan] == ["Starfield", "Tactics Ogre: Reborn"] and all(g["done"] for g in jan)
+    assert jan[0]["game"]["name"] == "Starfield"
+    g = client.post("/api/goals", json={"year": 2026, "month": None, "category": "Relleno", "text": "Acabar LS4"}).json()
+    assert client.get("/api/goals", params={"year": 2026}).json()["annual"][0]["text"] == "Acabar LS4"
+    assert client.patch(f"/api/goals/{g['id']}", json={"done": True}).json()["done"] is True
+
+
+def test_steam_playtime_sync_respects_manual(client):
+    from app import stores
+
+    gid = client.post("/api/games", json={"name": "Hades", "in_collection": True}).json()["id"]
+    library = [{"store_id": "1145360", "name": "Hades", "minutes": 750}]
+
+    async def fake():
+        return list(library)
+
+    stores.set_fetcher(fake)
+    try:
+        client.post("/api/stores/sync")
+        entry = client.get(f"/api/games/{gid}").json()["entry"]
+        assert entry["hours_played"] == 12.5 and entry["playtime_source"] == "auto"
+        assert entry["store_playtime"] == {"store": "steam", "hours": 12.5}
+        # Horas a mano: ya no se pisan al sincronizar.
+        client.patch(f"/api/games/{gid}/entry", json={"hours_played": 30})
+        library[0]["minutes"] = 900
+        client.post("/api/stores/sync")
+        entry = client.get(f"/api/games/{gid}").json()["entry"]
+        assert entry["hours_played"] == 30 and entry["playtime_source"] == "manual"
+        # Volver a automático recoge las de Steam.
+        entry = client.patch(f"/api/games/{gid}/entry", json={"playtime_source": "auto"}).json()["entry"]
+        assert entry["hours_played"] == 15 and entry["playtime_source"] == "auto"
+        # Terminar pone fecha de hoy si no hay otra.
+        entry = client.patch(f"/api/games/{gid}/entry", json={"status": "completado", "hours_played": 41}).json()["entry"]
+        assert entry["completion_date"] and entry["hours_played"] == 41
+    finally:
+        stores.set_fetcher(None)
+
+
+def test_psn_playtime_adds_to_steam(client):
+    from app import stores
+
+    assert stores.iso_minutes("PT228H56M33S") == 228 * 60 + 57
+    gid = client.post("/api/games", json={"name": "Elden Ring", "in_collection": True}).json()["id"]
+
+    async def steam():
+        return [{"store_id": "1245620", "name": "ELDEN RING", "minutes": 600}]
+
+    async def psn():
+        return [{"store_id": "PPSA04609_00", "name": "Elden Ring", "minutes": stores.iso_minutes("PT5H")}]
+
+    stores.set_fetcher(steam)
+    stores.set_psn_fetcher(psn)
+    try:
+        out = client.post("/api/stores/sync").json()
+        assert out["games"] == []  # PlayStation no avisa de compras
+        entry = client.get(f"/api/games/{gid}").json()["entry"]
+        assert entry["hours_played"] == 15 and entry["store_playtime"]["store"] in ("steam,psn", "psn,steam")
+    finally:
+        stores.set_fetcher(None)
+        stores.set_psn_fetcher(None)
+
+
+def test_import_finished_by_year(client):
+    csv = "﻿Juego,Año,Género,Plataforma\nChrono Trigger,2021,RPG,Nintendo DS\nControl,2022,RPG,SteamDeck\n"
+    r = client.post("/api/import/terminados", files={"file": ("t.csv", csv.encode(), "text/csv")})
+    assert r.status_code == 200, r.text
+    assert r.json()["games"] == 2 and r.json()["created"] == 2
+    years = {y["year"]: y["finished"] for y in client.get("/api/stats").json()["by_year"]}
+    assert years[2021] == 1 and years[2022] == 1
+    done = client.get("/api/games", params={"view": "done", "group": "none"}).json()
+    names = [g["name"] for grp in done["groups"] for g in grp["items"]]
+    assert "Control" in names
+    by_year = client.get("/api/games", params={"view": "done", "group": "year", "sort": "completed", "desc": True}).json()
+    assert [g["key"] for g in by_year["groups"]][:2] == ["2022", "2021"]
+    again = client.post("/api/import/terminados", files={"file": ("t.csv", csv.encode(), "text/csv")}).json()
+    assert again["created"] == 0 and again["skipped"] == 2
+
+
+def test_goal_history_sets_month(client):
+    csv = "Juego,Año,Género,Plataforma\nThe Darkside Detective,2025,Aventura,PC\nFinal Fantasy VII Rebirth,2025,RPG,PS5\nDiablo IV,2023,ARPG,PS5\n"
+    client.post("/api/import/terminados", files={"file": ("t.csv", csv.encode(), "text/csv")})
+    for month, cat, text in [(1, "Juego PC", "Darkside Detective"), (12, "Backlog", "Darkside Detective 2 (SD)"),
+                             (2, "Juego Consola", "FF7: Rebirth"), (3, "Juego Consola", "FF7: Rebirth"),
+                             (9, "Juego PC", "Diablo 4 Temp 10")]:
+        assert client.post("/api/goals", json={"year": 2025, "month": month, "category": cat, "text": text}).status_code == 201
+    from app.db import get_engine
+    from app.goal_history import apply_goal_dates
+    from sqlmodel import Session
+
+    with Session(get_engine()) as s:
+        out = apply_goal_dates(s)
+    assert out["updated"] == 2
+    done = client.get("/api/games", params={"view": "done", "group": "none"}).json()
+    dates = {g["name"]: g["completion_date"] for grp in done["groups"] for g in grp["items"]}
+    assert dates["The Darkside Detective"] == "2025-01-31"  # el «2» es otro juego
+    assert dates["Final Fantasy VII Rebirth"] == "2025-03-31"  # el último mes en que aparece
+    assert dates["Diablo IV"] == "2023-12-31"  # otro año: no se toca
+
+
+def test_discover_sections(client, fake_metadata):
+    igdb, _, _ = fake_metadata
+    igdb.games[555] = {"name": "Ya lo tengo", "similar": [
+        {"igdb_id": 1, "name": "Uno", "cover_url": "https://x/1.jpg"},
+        {"igdb_id": 2, "name": "Dos", "cover_url": "https://x/2.jpg"},
+        {"igdb_id": 3, "name": "Tres", "cover_url": "https://x/3.jpg"}]}
+    gid = client.post("/api/games", json={"igdb_id": 555, "destination": "collection"}).json()["id"]
+    assert client.patch(f"/api/games/{gid}/entry", json={"status": "terminado", "rating": 9}).status_code == 200
+    out = client.get("/api/discover").json()
+    keys = [s["key"] for s in out["sections"]]
+    assert "featured" in keys and "recent" in keys and f"similar_{gid}" in keys
+    recent = next(s for s in out["sections"] if s["key"] == "recent")
+    assert recent["items"][0]["in_collection"] and recent["items"][0]["game_id"] == gid
+    featured = next(s for s in out["sections"] if s["key"] == "featured")
+    assert featured["items"][0]["background_url"].endswith("a1.jpg")
+
+
+def test_today_panel_active_and_rotation(client, fake_metadata):
+    _load(client)
+    gid = client.get("/api/lanes").json()["lanes"][0]["current"]["id"]
+    assert client.put(f"/api/lanes/active/{gid}", json={"active": True}).json()["active"] == [gid]
+    lanes = client.get("/api/lanes").json()
+    assert any(l["current"] and l["current"]["active"] for l in lanes["lanes"])
+    today = client.get("/api/relleno").json()["today"]
+    assert today[0]["key"] == f"game:{gid}" and today[0]["goal"].startswith("Juega")
+    out = client.put(f"/api/today/game:{gid}", json={"done": True}).json()
+    assert out["today"][0]["done"] is True
+
+
+def test_filters_for_clickable_summary(client):
+    _load(client)
+    stats = client.get("/api/stats").json()
+    sub = next(r for r in stats["by_subgenre"] if r["pending"])
+    out = client.get("/api/games", params={"view": "collection", "subgenre_id": sub["id"], "group": "none"}).json()
+    assert out["count"] >= sub["pending"]
+    plat = stats["by_platform"][0]
+    out = client.get("/api/games", params={"view": "collection", "platform": plat["name"], "group": "none"}).json()
+    assert out["count"] >= plat["games"]
+
+
+def test_rating_sort_group_and_finish_date(client):
+    _load(client)
+    games = client.get("/api/games", params={"view": "collection", "group": "none"}).json()["groups"][0]["items"]
+    a, b = games[0]["id"], games[1]["id"]
+    client.patch(f"/api/games/{a}/entry", json={"rating": 6})
+    client.patch(f"/api/games/{b}/entry", json={"rating": 9, "status": "terminado", "completion_date": "2023-12-31"})
+    out = client.get("/api/games", params={"view": "collection", "group": "rating", "sort": "rating", "desc": True}).json()
+    keys = [g["key"] for g in out["groups"]]
+    assert keys[:2] == ["9/10", "6/10"] and keys[-1] == "Sin nota"
+    flat = client.get("/api/games", params={"view": "collection", "group": "none", "sort": "rating", "desc": True}).json()
+    assert flat["groups"][0]["items"][0]["id"] == b
+    assert client.get(f"/api/games/{b}").json()["entry"]["completion_date"] == "2023-12-31"
+    client.patch(f"/api/games/{b}/entry", json={"completion_date": None})
+    assert client.get(f"/api/games/{b}").json()["entry"]["completion_date"] is None
+
+
+def test_rematch_igdb(client, fake_metadata):
+    igdb, _, _ = fake_metadata
+    igdb.games[555] = {"name": "Gumby vs. The Astrobots"}
+    igdb.games[556] = {"name": "Astro Bot", "summary": "El bueno"}
+    gid = client.post("/api/games", json={"igdb_id": 555, "destination": "collection"}).json()["id"]
+    r = client.put(f"/api/games/{gid}/igdb", json={"igdb_id": 556})
+    assert r.status_code == 200, r.text
+    g = r.json()
+    assert g["name"] == "Astro Bot" and g["igdb_id"] == 556 and g["summary"] == "El bueno"
+    other = client.post("/api/games", json={"igdb_id": 555, "destination": "wishlist"}).json()["id"]
+    assert client.put(f"/api/games/{other}/igdb", json={"igdb_id": 556}).status_code == 409
+
+
+def test_delete_game(client):
+    _load(client)
+    lanes = client.get("/api/lanes").json()
+    gid = lanes["lanes"][0]["current"]["id"]
+    client.put(f"/api/lanes/active/{gid}", json={"active": True})
+    assert client.delete(f"/api/games/{gid}").status_code == 204
+    assert client.get(f"/api/games/{gid}").status_code == 404
+    lanes = client.get("/api/lanes").json()
+    assert all(not l["current"] or l["current"]["id"] != gid for l in lanes["lanes"])
+    assert all(r["key"] != f"game:{gid}" for r in client.get("/api/relleno").json()["today"])
+
+
+def test_auto_subgenres(client, session):
+    from datetime import date as d
+
+    from app.models import Entry, Game, Status
+    from app.subgenre_guess import guess
+
+    def g(**kw):
+        return Game(name="x", **kw)
+
+    assert guess(g(genres=["Role-playing (RPG)", "Turn-based strategy (TBS)"], developers=["Atlus"])) == ("SRPG / Táctico", None)
+    assert guess(g(genres=["Role-playing (RPG)"], developers=["Square Enix"], release_date=d(1995, 3, 11))) == ("JRPG", "clásico retro")
+    assert guess(g(genres=["Role-playing (RPG)"], developers=["Larian Studios"], themes=["Fantasy"])) == ("WRPG / CRPG", None)
+    assert guess(g(genres=["Visual Novel", "Adventure"])) == ("Visual novel / Narrativa", None)
+    assert guess(g(genres=[], themes=[])) is None
+    game = Game(name="Persona 5", genres=["Role-playing (RPG)"], developers=["Atlus"], release_date=d(2016, 9, 15))
+    session.add(game)
+    session.flush()
+    session.add(Entry(game_id=game.id, in_collection=True, status=Status.terminado))
+    session.commit()
+    out = client.post("/api/subgenres/auto").json()
+    assert out["set"] == 1
+    card = client.get("/api/games", params={"view": "done", "group": "none"}).json()["groups"][0]["items"][0]
+    assert card["subgenre"]["label"] == "JRPG · moderno"
+
+
+
+def test_place_is_exclusive(client):
+    _load(client)
+    lists = {l["name"]: l["id"] for l in client.get("/api/lists").json()} if isinstance(client.get("/api/lists").json(), list) else {}
+    gid = client.get("/api/lanes").json()["lanes"][0]["items"][1]["id"]
+    assert client.get(f"/api/games/{gid}").json()["place"].startswith("lane:")
+    assert gid in [g["id"] for grp in client.get("/api/games", params={"view": "pending", "group": "none"}).json()["groups"] for g in grp["items"]]
+    rid = client.post("/api/lists", json={"name": "Reserva X"}).json()["id"]
+    out = client.put(f"/api/games/{gid}/place", json={"place": f"list:{rid}"}).json()
+    assert out["place"] == f"list:{rid}"
+    assert gid not in [g["id"] for grp in client.get("/api/games", params={"view": "pending", "group": "none"}).json()["groups"] for g in grp["items"]]
+    out = client.put(f"/api/games/{gid}/place", json={"place": "wishlist"}).json()
+    assert out["place"] == "wishlist" and out["wishlist"] and not out["in_collection"]
+    assert gid not in [g["id"] for grp in client.get("/api/games", params={"view": "all", "group": "none"}).json()["groups"] for g in grp["items"]]
+    out = client.put(f"/api/games/{gid}/place", json={"place": "lane:C2"}).json()
+    assert out["place"] == "lane:C2" and out["in_collection"]
+
+
+def test_merge_notion_duplicates(client, engine):
+    from datetime import date
+
+    from sqlmodel import Session
+
+    from app.merge import merge_finished_duplicates
+    from app.models import Entry, Game, Status
+
+    with Session(engine) as s:
+        real = Game(name="Odin Sphere: Leifthrasir", igdb_id=None)
+        other = Game(name="Final Fantasy X HD Remaster", igdb_id=21899)
+        sequel = Game(name="Final Fantasy X-2 HD Remaster", igdb_id=21880)
+        dupe = Game(name="Odin Sphere")
+        dupe2 = Game(name="Final Fantasy X")
+        s.add_all([real, other, sequel, dupe, dupe2])
+        s.flush()
+        s.add(Entry(game_id=real.id, status=Status.terminado, in_collection=True))
+        s.add(Entry(game_id=other.id, status=Status.terminado, in_collection=True))
+        s.add(Entry(game_id=sequel.id, status=Status.pendiente, in_collection=True))
+        s.add(Entry(game_id=dupe.id, status=Status.terminado, in_collection=True, completion_date=date(2026, 11, 30), rating=8))
+        s.add(Entry(game_id=dupe2.id, status=Status.terminado, in_collection=True, completion_date=date(2026, 4, 30)))
+        s.commit()
+        merged = merge_finished_duplicates(s)
+        assert len(merged) == 2
+        names = {g.name for g in s.exec(__import__("sqlmodel").select(Game)).all()}
+        assert "Odin Sphere" not in names and "Final Fantasy X" not in names
+        e = s.exec(__import__("sqlmodel").select(Entry).where(Entry.game_id == real.id)).one()
+        assert e.completion_date == date(2026, 11, 30) and e.rating == 8
+        e2 = s.exec(__import__("sqlmodel").select(Entry).where(Entry.game_id == other.id)).one()
+        assert e2.completion_date == date(2026, 4, 30)
+
+
+def test_sessions_years_reserva_releases(client, engine):
+    from datetime import date, timedelta
+
+    from sqlmodel import Session, select
+
+    from app import sessions as ps
+    from app.models import Entry, Game, GameList, ListItem, Status
+
+    with Session(engine) as s:
+        g = Game(name="Juego Sesiones")
+        w = Game(name="Sale Mañana", release_date=date.today() + timedelta(days=1))
+        r = Game(name="Parado")
+        s.add_all([g, w, r])
+        s.flush()
+        s.add(Entry(game_id=g.id, in_collection=True, status=Status.terminado, completion_date=date(2025, 5, 1), rating=9, hours_played=10))
+        s.add(Entry(game_id=w.id, wishlist=True))
+        from datetime import datetime, timezone
+
+        s.add(Entry(game_id=r.id, in_collection=True, updated_at=datetime(2025, 1, 1, tzinfo=timezone.utc)))
+        gl = GameList(name="Reserva", role="reserva")
+        s.add(gl)
+        s.flush()
+        s.add(ListItem(list_id=gl.id, game_id=r.id))
+        s.commit()
+        gid, rid = g.id, r.id
+
+    res = client.post("/api/sessions", json={"game_id": gid, "minutes": 90, "note": "capítulo 4"})
+    assert res.status_code == 201, res.text
+    sid = res.json()["id"]
+    det = client.get(f"/api/games/{gid}").json()
+    assert det["entry"]["hours_played"] == 11.5
+    assert client.get(f"/api/sessions?game_id={gid}").json()["total_minutes"] == 90
+    summ = client.get("/api/sessions/summary").json()
+    assert summ["weeks"][-1]["hours"] == 1.5 and summ["top_games"][0]["name"] == "Juego Sesiones"
+    client.delete(f"/api/sessions/{sid}")
+    assert client.get(f"/api/games/{gid}").json()["entry"]["hours_played"] == 10
+
+    yrs = client.get("/api/years").json()
+    y25 = next(y for y in yrs if y["year"] == 2025)
+    assert y25["finished"] == 1 and y25["avg_rating"] == 9
+    assert client.get("/api/years/2025").json()["games"][0]["name"] == "Juego Sesiones"
+
+    stale = client.get("/api/reserva/stale").json()
+    assert [c["name"] for c in stale] == ["Parado"]
+    client.post(f"/api/reserva/{rid}/keep")
+    assert client.get("/api/reserva/stale").json() == []
+
+    rel = client.get("/api/wishlist/releases?days=7").json()
+    assert rel[0]["name"] == "Sale Mañana" and rel[0]["days_left"] == 1
+
+    # Propuesta desde tiendas
+    with Session(engine) as s:
+        ps.record_store_deltas(s, {gid: 600})
+        ps.record_store_deltas(s, {gid: 660})
+        s.commit()
+    pend = client.get("/api/sessions/pending").json()
+    assert pend[0]["minutes"] == 60 and pend[0]["confirmed"] is False
+    client.post(f"/api/sessions/{pend[0]['id']}/confirm", json={})
+    assert client.get("/api/sessions/pending").json() == []
+
+    st = client.put("/api/settings", json={"pace_mode": "real"}).json()
+    assert st["pace_mode"] == "real" and st["hours_per_day"] == 2
+
+
+
+def test_rotation_advances_when_week_goals_done(client, engine):
+    from sqlmodel import Session
+
+    from app import app_settings
+    from app.models import Game, Tracker
+    from app.relleno import current_week, set_current_week
+
+    with Session(engine) as s:
+        g1, g2, g3 = Game(name="Warframe"), Game(name="HSR"), Game(name="LOTRO")
+        s.add_all([g1, g2, g3])
+        s.flush()
+        a = Tracker(game_id=g1.id, rotation_week=1)
+        b = Tracker(game_id=g2.id, rotation_week=1)
+        c = Tracker(game_id=g3.id, rotation_week=2)
+        s.add_all([a, b, c])
+        app_settings.set_value(s, "rotation_weeks", "2")
+        set_current_week(s, 1)
+        s.commit()
+        ida, idb = a.id, b.id
+    keys = {r["key"] for r in client.get("/api/today").json()["today"]}
+    assert f"week:{ida}" in keys and f"week:{idb}" in keys
+    out = client.put(f"/api/today/week:{ida}", json={"done": True}).json()
+    assert out["rotated"] is False
+    out = client.put(f"/api/today/week:{idb}", json={"done": True}).json()
+    assert out["rotated"] is True
+    with Session(engine) as s:
+        assert current_week(s) == 2
+    assert all(not r["key"].startswith(f"week:{ida}") for r in client.get("/api/today").json()["today"])
+
+
+def test_preview_game_without_adding(client):
+    from app.metadata.jobs import get_service
+
+    get_service().igdb.games[4242] = {"name": "Juego Visto"}
+    res = client.post("/api/games/preview", json={"igdb_id": 4242})
+    assert res.status_code == 200, res.text
+    d = res.json()
+    assert d["name"] == "Juego Visto" and d["entry"] is None
+    all_names = [g["name"] for grp in client.get("/api/games?view=all").json()["groups"] for g in grp["items"]]
+    assert "Juego Visto" not in all_names

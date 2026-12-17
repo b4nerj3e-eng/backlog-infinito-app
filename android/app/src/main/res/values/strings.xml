@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Backlog Infinito</string>
+    <string name="widget_hoy_desc">Lo que toca jugar hoy, con su check</string>
+</resources>

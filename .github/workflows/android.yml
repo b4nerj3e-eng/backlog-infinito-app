@@ -1,0 +1,85 @@
+name: App Android
+
+# Compila la APK y la versión web de Backlog Infinito (mismo código) y las deja en la Release "ultima".
+# Para ahorrar minutos de Actions NO compila en cada push: solo cuando se lanza a mano
+# (Actions > App Android > Run workflow) o cuando el mensaje del commit lleva [compilar].
+
+on:
+  push:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compilar]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: zulu
+          cache: gradle
+
+      - name: Recuperar la clave de firma
+        env:
+          BI_KEYSTORE_B64: ${{ secrets.BI_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$BI_KEYSTORE_B64" ]; then
+            echo "$BI_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/firma.jks"
+            echo "BI_KEYSTORE_FILE=$RUNNER_TEMP/firma.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Falta el secreto BI_KEYSTORE_B64: la APK se firma con una clave de depuración y no se podrá actualizar encima."
+          fi
+
+      - name: Compilar la APK
+        env:
+          BI_KEYSTORE_PASSWORD: ${{ secrets.BI_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_VERSION_CODE: ${{ github.run_number }}
+          ORG_GRADLE_PROJECT_VERSION_NAME: 0.1.${{ github.run_number }}
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Compilar la web
+        run: |
+          ./gradlew --no-daemon :shared:wasmJsBrowserDistribution
+          cd shared/build/dist/wasmJs/productionExecutable
+          zip -qr "$RUNNER_TEMP/backlog-infinito-web.zip" .
+
+      - name: Actualizar la Release "ultima" (APK y web)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          cp "$apk" "$RUNNER_TEMP/backlog-infinito.apk"
+          if ! gh release view ultima >/dev/null 2>&1; then
+            gh release create ultima --prerelease --target "$GITHUB_SHA" --title "Última compilación" \
+              --notes "APK y web de la última compilación. La usa el script actualizar.sh del servidor."
+          fi
+          gh release upload ultima "$RUNNER_TEMP/backlog-infinito.apk" "$RUNNER_TEMP/backlog-infinito-web.zip" --clobber
+
+      - name: Publicar Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.1.${{ github.run_number }}
+        run: |
+          apk="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          cp "$apk" "$RUNNER_TEMP/backlog-infinito-$TAG.apk"
+          gh release create "$TAG" "$RUNNER_TEMP/backlog-infinito-$TAG.apk" \
+            --target "$GITHUB_SHA" --title "Backlog Infinito $TAG" \
+            --notes "APK compilada desde main ($GITHUB_SHA)." --latest
+
+      - name: Borrar la clave de firma
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firma.jks"

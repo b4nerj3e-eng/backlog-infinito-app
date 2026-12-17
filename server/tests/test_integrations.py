@@ -1,0 +1,160 @@
+from pathlib import Path
+
+from app import integrations
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_parse_lodestone():
+    jobs = integrations.parse_lodestone((FIXTURES / "lodestone_class_job.html").read_text())
+    by = {j["name"]: j for j in jobs}
+    assert by["Paladin"]["level"] == 80 and "gladiator" in by["Paladin"]["aliases"]
+    assert by["Lancer"]["level"] == 1 and "Viper" not in by  # sin desbloquear
+    assert by["Summoner"]["level"] == 98
+
+
+def _tracker(client, name, kind, items):
+    gid = client.post("/api/games", json={"name": name, "in_collection": True}).json()["id"]
+    tid = client.post("/api/trackers", json={"game_id": gid, "kind": kind}).json()["id"]
+    ids = []
+    for it in items:
+        ids.append(client.post(f"/api/trackers/{tid}/items", json=it).json()["id"])
+    return tid
+
+
+def test_sync_ff14_gw2_wow(client, monkeypatch):
+    tid = _tracker(
+        client,
+        "Final Fantasy XIV Online",
+        "levels",
+        [{"name": "Summoner", "level": 96, "target": 100}, {"name": "Dragoon (lancer)", "level": 1, "target": 50},
+         {"name": "Paladin", "level": 85}],
+    )
+    gw = _tracker(client, "Guild Wars 2", "checklist", [{"name": "Personal Story"}, {"name": "Living story season 1"}, {"name": "Path of Fire"}])
+    wow = _tracker(client, "World of Warcraft: Forever", "levels", [{"name": "Garrok Puñohierro", "level": 28}, {"name": "Nadie", "level": 1}])
+
+    html = (FIXTURES / "lodestone_class_job.html").read_text()
+
+    async def lodestone(cid):
+        assert cid == "1234567"
+        return html + "<!--BI-MAIN-->" + (FIXTURES / "lodestone_main.html").read_text()
+
+    async def gw2():
+        return {
+            "seasons": [{"id": "S1", "name": "My Story"}, {"id": "S2", "name": "Living World Season 1"}, {"id": "S3", "name": "Path of Fire"}],
+            "stories": [
+                {"id": 1, "season": "S1", "races": ["Charr"]},
+                {"id": 2, "season": "S1", "races": None},
+                {"id": 3, "season": "S2"},
+                {"id": 4, "season": "S2"},
+                {"id": 5, "season": "S3"},
+            ],
+            "quests": [{"id": 10, "story": 1}, {"id": 20, "story": 2}, {"id": 30, "story": 3}, {"id": 40, "story": 4}, {"id": 50, "story": 5}],
+            "done": [20, 30],
+            "characters": 2,
+            "account": {"name": "Jugador.1234", "age": 3600 * 900, "created": "2015-08-28T00:00:00Z"},
+            "characters_full": [
+                {"name": "Norna", "race": "Norn", "profession": "Guardian", "level": 80, "age": 3600 * 500, "deaths": 42,
+                 "crafting": [{"discipline": "Chef", "rating": 400}],
+                 "_specs": [{"id": 27, "name": "Firmamento"}, {"id": 62, "name": "Cazador de dragones", "elite": True, "profession_icon_big": "https://render.guildwars2.com/x.png"}]},
+                {"name": "Chiqui", "race": "Asura", "profession": "Mesmer", "level": 80, "age": 3600 * 100},
+            ],
+            "wallet": [{"id": 1, "value": 1234567}, {"id": 2, "value": 50000}],
+            "vault_daily": {"objectives": [{"title": "Completa 3 eventos", "progress_current": 1, "progress_complete": 3},
+                                           {"title": "Entra en el juego", "progress_current": 1, "progress_complete": 1}]},
+        }
+
+    async def wow_fetch(names):
+        assert "Garrok Puñohierro" in names
+        return {"characters": [{"name": "Garrok Puñohierro", "level": 31, "class": "Brujo", "ruleset": "Normal"}, {"name": "Nadie", "error": "sin apellido"}]}
+
+    monkeypatch.setitem(integrations._fetch, "lodestone", lodestone)
+    monkeypatch.setitem(integrations._fetch, "gw2", gw2)
+    monkeypatch.setitem(integrations._fetch, "wow", wow_fetch)
+
+    async def retail(chars):
+        assert chars == [("Garrok", "Sanguino"), ("Brannok", "Zuljin")]
+        return [{"name": "Garrok", "realm": "Sanguino", "level": 80, "class": "Cazador de demonios", "race": "Elfo de la noche", "ilvl": 652},
+                {"name": "Brannok", "error": 404}]
+
+    monkeypatch.setitem(integrations._fetch, "wow_retail", retail)
+    monkeypatch.setenv("GW2_API_KEY", "x")
+    monkeypatch.setenv("BLIZZARD_CLIENT_ID", "x")
+    monkeypatch.setenv("BLIZZARD_CLIENT_SECRET", "x")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    try:
+        out = client.put("/api/integrations", json={"ff14_lodestone_id": "https://eu.finalfantasyxiv.com/lodestone/character/1234567/", "wow_realm": "Reino PVE", "wow_retail_characters": "Garrok, Brannok-Zuljin"}).json()
+        assert out["ff14_lodestone_id"] == "1234567" and out["gw2"] and out["blizzard"]
+        gw2_gid = client.get(f"/api/trackers/{gw}").json()["game"]["id"]
+        client.post("/api/goals", json={"year": 2026, "month": 12, "category": "GW2", "text": "Hearth of Thorns"})
+        client.post("/api/goals", json={"year": 2026, "month": 12, "category": "FF14", "text": "Summoner a 98"})
+        client.post("/api/goals", json={"year": 2026, "month": 12, "category": "FF14", "text": "Paladin a 90"})
+        client.post(f"/api/trackers/{gw}/items", json={"name": "Heart of Thorns", "status": "hecho"})
+        out = client.post("/api/integrations/sync", params={"wait": True}).json()
+        assert out["results"]["ff14"]["updated"] == 1, out
+        assert out["results"]["wow"] == {"configured": True, "updated": 1, "missing": ["Nadie"]}, out["results"]["wow"]
+        items = {i["name"]: i for i in client.get(f"/api/trackers/{tid}").json()["items"]}
+        assert items["Summoner"]["level"] == 98 and items["Paladin"]["level"] == 85  # nunca baja
+        assert items["Dragoon (lancer)"]["level"] == 1
+        g = {i["name"]: i for i in client.get(f"/api/trackers/{gw}").json()["items"]}
+        assert g["Personal Story"]["status"] == "hecho"
+        assert g["Living story season 1"]["status"] == "en_curso" and g["Living story season 1"]["note"] == "1/2 capítulos"
+        assert g["Path of Fire"]["status"] == "pendiente"
+        prof = client.get(f"/api/trackers/{tid}").json()["profile"]
+        assert prof["title"] == "Aiko Ejemplo" and "Moogle" in prof["subtitle"] and prof["image"].startswith("https://")
+        assert any(f["label"] == "Gran Compañía" for f in prof["facts"])
+        assert any(b["name"] == "Carpenter" and b["group"] == "DoH/DoL" for b in prof["bars"])
+        gprof = client.get(f"/api/trackers/{gw}").json()["profile"]
+        assert gprof["characters"][0]["line"] == "Norn Cazador de dragones"
+        assert {"label": "Oficios", "value": "Cocinero 400"} in gprof["characters"][0]["details"]
+        assert gprof["characters"][1]["line"] == "Asura Hipnotizador" and any(f["value"].startswith("123 o") for f in gprof["facts"])
+        assert client.get(f"/api/games/{gw2_gid}").json()["entry"]["hours_played"] == 600
+        goals = {g["text"]: g["done"] for m in client.get("/api/goals", params={"year": 2026}).json()["months"] for g in m["goals"]}
+        assert goals == {"Hearth of Thorns": True, "Summoner a 98": True, "Paladin a 90": False}, goals
+        w = {i["name"]: i for i in client.get(f"/api/trackers/{wow}").json()["items"]}
+        assert w["Garrok Puñohierro"]["level"] == 31
+        assert client.get(f"/api/trackers/{wow}").json()["profile"]["characters"][0]["line"] == "Brujo"
+        assert out["results"]["wow_retail"] == {"configured": True, "updated": 1, "missing": ["Brannok"]}
+        retail_tracker = [t for t in client.get("/api/relleno").json()["trackers"] if t["game"]["name"] == "World of Warcraft"]
+        assert retail_tracker, client.get("/api/relleno").json()
+        r = {i["name"]: i for i in client.get(f"/api/trackers/{retail_tracker[0]['id']}").json()["items"]}
+        assert r["Garrok"]["level"] == 80 and "ilvl 652" in r["Garrok"]["note"]
+    finally:
+        get_settings.cache_clear()
+
+
+def test_plan_import_and_steps(client):
+    import io
+
+    from openpyxl import Workbook
+
+    gid = client.post("/api/games", json={"name": "World of Warcraft: Forever", "in_collection": True}).json()["id"]
+    tid = client.post("/api/trackers", json={"game_id": gid, "kind": "levels"}).json()["id"]
+    for name, lvl in (("Gruk Tiralejos", 7), ("Garrok Puñohierro", 28)):
+        client.post(f"/api/trackers/{tid}/items", json={"name": name, "level": lvl})
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Fases"
+    ws.append(["Fase", "Meta de nivel", "Quién juega", "Sesiones", "Semanas", "Regla", "Estado"])
+    ws.append(["1 · Arranque", 10, "Todos", 16, 3, "Hasta la posada", "En curso"])
+    ws.append(["2 · Prueba", 20, "Todos", 39, 6, "Decide", "Pendiente"])
+    ws = wb.create_sheet("Rotación")
+    ws.append(["Orden", "Clase", "Raza", "Facción", "Nivel", "Turno", "Decisión", "Zona", "Posada", "Notas"])
+    ws.append([1, "Cazador", "Orco", "Horda", 10, "", "Pendiente", "Durotar", "Cerrotajo", "Gruk Tiralejos"])
+    ws = wb.create_sheet("Paso a paso")
+    ws.append(["Paso", "Fase", "Personaje", "Facción", "Objetivo de la sesión", "Hecho"])
+    ws.append([1, "1 · Arranque", "Cazador orco (Gruk)", "Horda", "Nivel 1 → 6", "Sí"])
+    ws.append([2, "1 · Arranque", "Paladín (Garrok)", "Horda", "Nivel 28 → 29", "No"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    r = client.post("/api/import/planes", files={"file": ("p.xlsx", buf.getvalue())})
+    assert r.status_code == 200, r.text
+    assert r.json()["wow"] == {"levels": 1, "phases": 2, "steps": 2}
+    plan = client.get(f"/api/trackers/{tid}").json()["plan"]
+    phase1 = plan["blocks"][0]["phases"][0]
+    assert phase1["done"] and plan["blocks"][0]["current"] == plan["blocks"][0]["phases"][1]["id"]
+    nxt = plan["next_step"]
+    plan = client.patch(f"/api/plan-steps/{nxt}", json={"done": True}).json()["plan"]
+    assert plan["next_step"] is None and plan["steps_done"] == 2

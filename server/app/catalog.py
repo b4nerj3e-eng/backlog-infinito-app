@@ -1,0 +1,184 @@
+"""Operaciones comunes sobre juegos, fichas y subgéneros."""
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Optional
+
+from sqlmodel import Session, select
+
+from .models import Copy, Entry, Game, Subgenre, utcnow
+
+# Subgéneros que usa el Excel de carriles: nombre -> (familia, variante).
+EXCEL_SUBGENRES: dict[str, tuple[str, Optional[str]]] = {
+    "JRPG moderno": ("JRPG", "moderno"),
+    "JRPG clásico (retro)": ("JRPG", "clásico retro"),
+    "JRPG clásico (PS3/360)": ("JRPG", "clásico PS3/360"),
+    "WRPG / CRPG": ("WRPG / CRPG", None),
+    "SRPG / Táctico": ("SRPG / Táctico", None),
+    "Dungeon crawler (DRPG)": ("Dungeon crawler", None),
+    "Acción / Action RPG": ("Acción / Action RPG", None),
+    "Acción / Aventura": ("Acción / Aventura", None),
+    "Visual novel / Narrativa": ("Visual novel / Narrativa", None),
+    "Mundo abierto / AAA": ("Mundo abierto / AAA", None),
+}
+
+# Etiquetas de Infinite Backlog que hacen de subgénero.
+TAG_SUBGENRES: dict[str, tuple[str, Optional[str]]] = {
+    "JRPG": ("JRPG", None),
+    "WRPG": ("WRPG / CRPG", None),
+    "CRPG": ("WRPG / CRPG", None),
+    "SRPG": ("SRPG / Táctico", None),
+    "DRPG": ("Dungeon crawler", None),
+    "VN": ("Visual novel / Narrativa", None),
+    "Otros": ("Otros", None),
+}
+
+_ARTICLES = re.compile(r"^(the|a|an)\s+")
+_NON_WORD = re.compile(r"[^a-z0-9]+")
+
+
+def normalize_name(name: str) -> str:
+    """Clave para emparejar nombres escritos de forma algo distinta."""
+    text = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    text = text.replace("&", " and ")
+    text = _ARTICLES.sub("", text.strip())
+    return _NON_WORD.sub(" ", text).strip()
+
+
+def subgenre_from_label(label: str) -> tuple[str, Optional[str]]:
+    label = (label or "").strip()
+    if label in EXCEL_SUBGENRES:
+        return EXCEL_SUBGENRES[label]
+    if " · " in label:
+        family, variant = label.split(" · ", 1)
+        return family.strip(), variant.strip() or None
+    return label, None
+
+
+def get_or_create_subgenre(session: Session, family: str, variant: Optional[str]) -> Subgenre:
+    stmt = select(Subgenre).where(Subgenre.family == family)
+    stmt = stmt.where(Subgenre.variant.is_(None)) if variant is None else stmt.where(Subgenre.variant == variant)
+    sub = session.exec(stmt).first()
+    if sub is None:
+        sub = Subgenre(family=family, variant=variant)
+        session.add(sub)
+        session.flush()
+    return sub
+
+
+def find_game(session: Session, *, igdb_id: Optional[int] = None, name: Optional[str] = None) -> Optional[Game]:
+    if igdb_id:
+        game = session.exec(select(Game).where(Game.igdb_id == igdb_id)).first()
+        if game:
+            return game
+    if name:
+        key = normalize_name(name)
+        if not key:
+            return None
+        for game in session.exec(select(Game)).all():
+            if normalize_name(game.name) == key:
+                return game
+    return None
+
+
+def get_or_create_game(session: Session, *, name: str, igdb_id: Optional[int] = None, release_date=None) -> Game:
+    game = find_game(session, igdb_id=igdb_id, name=None if igdb_id else name)
+    if game is None:
+        game = Game(name=name, igdb_id=igdb_id, release_date=release_date)
+        session.add(game)
+        session.flush()
+    else:
+        if release_date and not game.release_date:
+            game.release_date = release_date
+    return game
+
+
+def get_or_create_entry(session: Session, game: Game) -> Entry:
+    entry = session.exec(select(Entry).where(Entry.game_id == game.id)).first()
+    if entry is None:
+        entry = Entry(game_id=game.id)
+        session.add(entry)
+        session.flush()
+    return entry
+
+
+def touch(entry: Entry) -> None:
+    entry.updated_at = utcnow()
+
+
+def estimate_hours(game: Game, entry: Optional[Entry]) -> Optional[float]:
+    """Horas totales previstas: la estimación propia manda sobre HLTB."""
+    if entry and entry.estimate_hours is not None:
+        return entry.estimate_hours
+    return game.hltb_main
+
+
+def remaining_hours(game: Game, entry: Optional[Entry]) -> Optional[float]:
+    total = estimate_hours(game, entry)
+    if total is None:
+        return None
+    played = entry.hours_played if entry else 0.0
+    return max(total - played, 0.0)
+
+
+def _kinds_by_game(session: Session) -> dict[int, set[str]]:
+    entry_game = {e.id: e.game_id for e in session.exec(select(Entry)).all()}
+    kinds: dict[int, set[str]] = {}
+    for c in session.exec(select(Copy)).all():
+        if c.entry_id in entry_game:
+            kinds.setdefault(entry_game[c.entry_id], set()).add(c.kind)
+    return kinds
+
+
+def link_bundle_parts(session: Session) -> int:
+    """Une los juegos de un pack (y los DLC) con su juego padre.
+
+    Las bases importadas antes de existir part_of_id no guardan la relación, pero
+    Infinite Backlog pone cada pack seguido de sus juegos, así que el padre es el
+    juego anterior (por id) que no es ni pack ni DLC.
+    """
+    kinds = _kinds_by_game(session)
+    linked = 0
+    parent: Optional[Game] = None
+    for game in session.exec(select(Game).order_by(Game.id)).all():
+        k = kinds.get(game.id, set())
+        is_part = bool(k & {"bundled", "dlc"})
+        if not is_part:
+            parent = game
+            continue
+        if game.part_of_id is None and parent is not None:
+            game.part_of_id = parent.id
+            session.add(game)
+            linked += 1
+    return linked
+
+
+def hidden_game_ids(session: Session) -> set[int]:
+    """Juegos que no se listan en la colección: los DLC y los packs cuyos juegos ya salen sueltos."""
+    kinds = _kinds_by_game(session)
+    hidden: set[int] = set()
+    for game in session.exec(select(Game).where(Game.part_of_id.is_not(None))).all():
+        k = kinds.get(game.id, set())
+        if "principal" in k or "bundled" in k:
+            hidden.add(game.part_of_id)
+        if k == {"dlc"}:
+            hidden.add(game.id)
+    return hidden
+
+
+def paused_from_tag(session: Session) -> int:
+    """Una vez: lo importado como abandonado con la etiqueta Pausa pasa a Pausado."""
+    from . import app_settings
+    from .models import Status
+
+    if app_settings.get_value(session, "migr_pausa") == "1":
+        return 0
+    n = 0
+    for entry in session.exec(select(Entry).where(Entry.status == Status.abandonado)).all():
+        if "Pausa" in (entry.tags or []):
+            entry.status = Status.pausado
+            session.add(entry)
+            n += 1
+    app_settings.set_value(session, "migr_pausa", "1")
+    return n

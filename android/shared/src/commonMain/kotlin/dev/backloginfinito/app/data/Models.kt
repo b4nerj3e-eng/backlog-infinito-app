@@ -1,0 +1,691 @@
+package dev.backloginfinito.app.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+
+@Serializable
+data class Subgenre(
+  val id: Int,
+  val family: String,
+  val variant: String? = null,
+  val label: String,
+  val color: String? = null,
+  val games: Int? = null,
+)
+
+/** Tarjeta corta de un juego: listas, cuadrículas y colas de carril. */
+@Serializable
+data class GameCard(
+  val id: Int,
+  @SerialName("igdb_id") val igdbId: Int? = null,
+  val name: String,
+  @SerialName("release_date") val releaseDate: String? = null,
+  @SerialName("cover_url") val coverUrl: String? = null,
+  @SerialName("hltb_main") val hltbMain: Double? = null,
+  @SerialName("estimate_hours") val estimateHours: Double? = null,
+  @SerialName("remaining_hours") val remainingHours: Double? = null,
+  val status: String? = null,
+  @SerialName("in_collection") val inCollection: Boolean = false,
+  val wishlist: Boolean = false,
+  val priority: String? = null,
+  val subgenre: Subgenre? = null,
+  val tags: List<String> = emptyList(),
+  @SerialName("my_rating") val myRating: Int? = null,
+  val platform: String? = null,
+  val kind: String? = null,
+  // Solo en colas de carril
+  @SerialName("item_id") val itemId: Int? = null,
+  val position: Int? = null,
+  val done: Boolean = false,
+  val start: String? = null,
+  val end: String? = null,
+  @SerialName("total_hours") val totalHours: Double? = null,
+  @SerialName("hours_played") val hoursPlayed: Double? = null,
+  // Repaso de la Reserva y lanzamientos de la wishlist
+  @SerialName("idle_days") val idleDays: Int? = null,
+  @SerialName("days_left") val daysLeft: Int? = null,
+  val notes: String? = null,
+  val clashes: List<Clash> = emptyList(),
+  val active: Boolean = false,
+  // Solo en sugerencias
+  val source: String? = null,
+)
+
+@Serializable
+data class FirstToEmpty(
+  val code: String,
+  @SerialName("empties_on") val emptiesOn: String? = null,
+  @SerialName("current_game") val currentGame: String? = null,
+  @SerialName("current_end") val currentEnd: String? = null,
+)
+
+@Serializable
+data class NextToFinish(
+  val code: String,
+  val game: String,
+  val end: String? = null,
+  @SerialName("next_game") val nextGame: String? = null,
+)
+
+@Serializable
+data class LaneOut(
+  val code: String,
+  val name: String? = null,
+  val color: String? = null,
+  val pending: Int = 0,
+  @SerialName("remaining_hours") val remainingHours: Double = 0.0,
+  @SerialName("empties_on") val emptiesOn: String? = null,
+  val current: GameCard? = null,
+  val items: List<GameCard> = emptyList(),
+)
+
+@Serializable
+data class LanesOut(
+  val today: String,
+  @SerialName("hours_per_day") val hoursPerDay: Double,
+  val pending: Int,
+  val done: Int,
+  @SerialName("remaining_hours") val remainingHours: Double,
+  @SerialName("end_with_full_lanes") val endWithFullLanes: String? = null,
+  @SerialName("end_of_last_lane") val endOfLastLane: String? = null,
+  @SerialName("first_to_empty") val firstToEmpty: FirstToEmpty? = null,
+  @SerialName("next_to_finish") val nextToFinish: NextToFinish? = null,
+  val lanes: List<LaneOut> = emptyList(),
+)
+
+@Serializable
+data class GameGroup(val key: String, val count: Int, val hours: Double, val items: List<GameCard>)
+
+@Serializable data class GamesOut(val count: Int, val hours: Double, val groups: List<GameGroup>)
+
+@Serializable data class Video(@SerialName("youtube_id") val youtubeId: String, val name: String? = null)
+
+@Serializable
+data class SimilarGame(
+  @SerialName("igdb_id") val igdbId: Int,
+  val name: String? = null,
+  @SerialName("cover_url") val coverUrl: String? = null,
+)
+
+@Serializable
+data class Hltb(
+  val main: Double? = null,
+  val extra: Double? = null,
+  val complete: Double? = null,
+  val source: String? = null,
+)
+
+@Serializable
+data class EntryOut(
+  @SerialName("hours_played") val hoursPlayed: Double = 0.0,
+  @SerialName("estimate_hours") val estimateHours: Double? = null,
+  val favourite: Boolean = false,
+  val notes: String? = null,
+  @SerialName("completion_date") val completionDate: String? = null,
+  val rating: Int? = null,
+  val review: String? = null,
+  /** "auto" = las horas se sincronizan con la tienda (si está enlazada); "manual" = las pones tú. */
+  @SerialName("playtime_source") val playtimeSource: String = "auto",
+  @SerialName("store_playtime") val storePlaytime: StorePlaytime? = null,
+)
+
+@Serializable data class StorePlaytime(val store: String, val hours: Double = 0.0)
+
+fun storeLabel(store: String): String =
+  store.split(',').joinToString(" + ") {
+    when (it) {
+      "steam" -> "Steam"
+      "psn" -> "PlayStation"
+      "gw2" -> "Guild Wars 2"
+      else -> it.replaceFirstChar { c -> c.uppercase() }
+    }
+  }
+
+@Serializable
+data class CopyOut(
+  val id: Int,
+  val platform: String? = null,
+  @SerialName("play_platform") val playPlatform: String? = null,
+  val format: String? = null,
+  val service: String? = null,
+  val kind: String = "principal",
+  val edition: String? = null,
+)
+
+@Serializable data class ListRef(val id: Int, val name: String, val role: String? = null, val notes: String? = null)
+
+@Serializable
+data class LaneRef(
+  val code: String,
+  val color: String? = null,
+  @SerialName("item_id") val itemId: Int,
+  val done: Boolean,
+)
+
+@Serializable
+data class GameDetail(
+  val id: Int,
+  @SerialName("igdb_id") val igdbId: Int? = null,
+  val name: String,
+  @SerialName("release_date") val releaseDate: String? = null,
+  @SerialName("cover_url") val coverUrl: String? = null,
+  @SerialName("background_url") val backgroundUrl: String? = null,
+  @SerialName("estimate_hours") val estimateHours: Double? = null,
+  @SerialName("remaining_hours") val remainingHours: Double? = null,
+  val status: String? = null,
+  @SerialName("in_collection") val inCollection: Boolean = false,
+  val wishlist: Boolean = false,
+  val priority: String? = null,
+  val subgenre: Subgenre? = null,
+  val tags: List<String> = emptyList(),
+  val platform: String? = null,
+  val summary: String? = null,
+  val storyline: String? = null,
+  val genres: List<String> = emptyList(),
+  val themes: List<String> = emptyList(),
+  val platforms: List<String> = emptyList(),
+  val developers: List<String> = emptyList(),
+  val screenshots: List<String> = emptyList(),
+  val videos: List<Video> = emptyList(),
+  val similar: List<SimilarGame> = emptyList(),
+  val rating: Double? = null,
+  val hltb: Hltb = Hltb(),
+  val entry: EntryOut? = null,
+  val copies: List<CopyOut> = emptyList(),
+  val lists: List<ListRef> = emptyList(),
+  /** Dónde está: lane:C2 | list:3 | wishlist | null. */
+  val place: String? = null,
+  val lane: LaneRef? = null,
+  val deal: Deal? = null,
+)
+
+@Serializable
+data class SearchResult(
+  @SerialName("igdb_id") val igdbId: Int,
+  val name: String,
+  @SerialName("release_date") val releaseDate: String? = null,
+  @SerialName("cover_url") val coverUrl: String? = null,
+  val platforms: List<String> = emptyList(),
+  @SerialName("game_id") val gameId: Int? = null,
+  @SerialName("in_collection") val inCollection: Boolean = false,
+  val wishlist: Boolean = false,
+  val lane: String? = null,
+  @SerialName("hltb_main") val hltbMain: Double? = null,
+)
+
+@Serializable data class SearchOut(val results: List<SearchResult>)
+
+@Serializable
+data class DiscoverItem(
+  @SerialName("igdb_id") val igdbId: Int,
+  val name: String,
+  @SerialName("release_date") val releaseDate: String? = null,
+  @SerialName("cover_url") val coverUrl: String? = null,
+  @SerialName("background_url") val backgroundUrl: String? = null,
+  val platforms: List<String> = emptyList(),
+  val summary: String? = null,
+  @SerialName("game_id") val gameId: Int? = null,
+  @SerialName("in_collection") val inCollection: Boolean = false,
+  val wishlist: Boolean = false,
+  @SerialName("hltb_main") val hltbMain: Double? = null,
+  val cut: Int? = null,
+  val price: Double? = null,
+  val currency: String? = null,
+  @SerialName("at_low") val atLow: Boolean = false,
+) {
+  fun asResult() =
+    SearchResult(igdbId, name, releaseDate, coverUrl, platforms, gameId, inCollection, wishlist, null, hltbMain)
+}
+
+@Serializable
+data class DiscoverSection(
+  val key: String,
+  val title: String,
+  val subtitle: String? = null,
+  val style: String = "covers",
+  val items: List<DiscoverItem> = emptyList(),
+)
+
+@Serializable data class DiscoverOut(val igdb: Boolean = false, val sections: List<DiscoverSection> = emptyList())
+
+@Serializable
+data class SuggestionsOut(
+  val lane: String,
+  val results: List<GameCard>,
+  val current: GameCard? = null,
+  val busy: List<String> = emptyList(),
+)
+
+@Serializable data class GameListOut(val id: Int, val name: String, val role: String? = null, val games: Int = 0)
+
+@Serializable
+data class SettingsOut(
+  @SerialName("hours_per_day") val hoursPerDay: Double,
+  @SerialName("pace_mode") val paceMode: String = "fixed",
+  @SerialName("real_hours_per_day") val realHoursPerDay: Double? = null,
+)
+
+@Serializable
+data class MetadataStatus(
+  val running: Boolean = false,
+  val done: Int = 0,
+  val total: Int = 0,
+  val failed: Int = 0,
+  val current: String? = null,
+  @SerialName("last_error") val lastError: String? = null,
+  @SerialName("last_run") val lastRun: String? = null,
+  val igdb: Boolean = false,
+  val steamgriddb: Boolean = false,
+  val hltb: Boolean = false,
+)
+
+// Peticiones
+
+@Serializable
+data class AddGameBody(
+  @SerialName("igdb_id") val igdbId: Int? = null,
+  val name: String? = null,
+  val destination: String = "collection",
+  @SerialName("lane_code") val laneCode: String? = null,
+  @SerialName("list_id") val listId: Int? = null,
+  val platform: String? = null,
+  @SerialName("play_platform") val playPlatform: String? = null,
+  val format: String? = null,
+  val service: String? = null,
+  @SerialName("subgenre_id") val subgenreId: Int? = null,
+)
+
+@Serializable
+data class FinishBody(
+  val status: String = "terminado",
+  @SerialName("hours_played") val hoursPlayed: Double? = null,
+  val rating: Int? = null,
+  val review: String? = null,
+  @SerialName("finished_on") val finishedOn: String? = null,
+)
+
+@Serializable data class ReorderBody(@SerialName("item_ids") val itemIds: List<Int>)
+
+@Serializable
+data class SettingsBody(
+  @SerialName("hours_per_day") val hoursPerDay: Double? = null,
+  @SerialName("pace_mode") val paceMode: String? = null,
+)
+
+typealias ImportReport = JsonObject
+
+@Serializable data class TagCount(val tag: String, val games: Int = 0)
+
+@Serializable data class SubgenreBody(val family: String, val variant: String? = null)
+
+@Serializable data class ListItemBody(@SerialName("game_id") val gameId: Int)
+
+@Serializable data class ListBody(val name: String, val role: String? = null)
+
+@Serializable data class CoverOption(val url: String, val thumb: String? = null, val source: String? = null, val label: String? = null)
+
+@Serializable
+data class CoversOut(
+  val current: String? = null,
+  val custom: Boolean = false,
+  val options: List<CoverOption> = emptyList(),
+  val error: String? = null,
+)
+
+@Serializable data class CoverBody(val url: String?)
+
+@Serializable data class Clash(val lane: String, val game: String, val family: String? = null)
+
+@Serializable
+data class Deal(
+  val price: Double? = null,
+  val regular: Double? = null,
+  val cut: Int? = null,
+  val currency: String? = null,
+  val shop: String? = null,
+  val url: String? = null,
+  val low: Double? = null,
+  @SerialName("at_low") val atLow: Boolean = false,
+  @SerialName("itad_url") val itadUrl: String? = null,
+)
+
+@Serializable data class DealGame(val id: Int, val name: String, @SerialName("cover_url") val coverUrl: String? = null, val deal: Deal? = null)
+
+@Serializable data class DealsOut(val configured: Boolean = false, val country: String? = null, val games: List<DealGame> = emptyList())
+
+@Serializable data class NameCount(val name: String, val games: Int = 0)
+
+@Serializable data class PlatformsOut(val platforms: List<NameCount> = emptyList(), val services: List<NameCount> = emptyList())
+
+@Serializable
+data class StatsTotals(
+  val collection: Int = 0,
+  val pending: Int = 0,
+  val playing: Int = 0,
+  val finished: Int = 0,
+  val abandoned: Int = 0,
+  val paused: Int = 0,
+  val wishlist: Int = 0,
+  @SerialName("hours_left") val hoursLeft: Double = 0.0,
+  @SerialName("hours_played") val hoursPlayed: Double = 0.0,
+)
+
+@Serializable
+data class SubgenreStat(
+  val label: String,
+  val id: Int? = null,
+  val pending: Int = 0,
+  val finished: Int = 0,
+  @SerialName("hours_left") val hoursLeft: Double = 0.0,
+  @SerialName("hours_played") val hoursPlayed: Double = 0.0,
+)
+
+@Serializable data class YearStat(val year: Int, val finished: Int = 0, val hours: Double = 0.0)
+
+@Serializable data class MonthStat(val month: String, val backlog: Int = 0, val finished: Int = 0)
+
+@Serializable
+data class StatsOut(
+  val totals: StatsTotals = StatsTotals(),
+  @SerialName("by_subgenre") val bySubgenre: List<SubgenreStat> = emptyList(),
+  @SerialName("by_year") val byYear: List<YearStat> = emptyList(),
+  @SerialName("by_platform") val byPlatform: List<NameCount> = emptyList(),
+  val evolution: List<MonthStat> = emptyList(),
+)
+
+@Serializable data class AddToLaneBody(@SerialName("game_id") val gameId: Int, val now: Boolean = false)
+
+@Serializable
+data class StoreGame(val id: Int, val store: String, val name: String, val url: String? = null)
+
+@Serializable
+data class StoreGamesOut(
+  val steam: Boolean = false,
+  @SerialName("last_error") val lastError: String? = null,
+  val games: List<StoreGame> = emptyList(),
+  val new: Int? = null,
+)
+
+// --- Fase 2: Relleno y objetivos ---
+
+@Serializable
+data class TrackerItem(
+  val id: Int,
+  val section: String? = null,
+  val name: String,
+  val note: String? = null,
+  val status: String = "pendiente",
+  val level: Int? = null,
+  val target: Int? = null,
+  val position: Int = 0,
+)
+
+@Serializable
+data class Tracker(
+  val id: Int,
+  val title: String,
+  val kind: String = "checklist",
+  val notes: String? = null,
+  @SerialName("rotation_week") val rotationWeek: Int? = null,
+  @SerialName("daily_goal") val dailyGoal: String? = null,
+  val archived: Boolean = false,
+  /** Al pausarlo sin ningún progreso se quita (vuelve a «Relleno sin seguimiento»). */
+  val removed: Boolean = false,
+  val game: GameCard? = null,
+  val done: Int = 0,
+  val total: Int = 0,
+  val next: TrackerItem? = null,
+  val items: List<TrackerItem> = emptyList(),
+  /** Datos de la API del juego (FF14, GW2, WoW), si está conectado. */
+  val profile: GameProfile? = null,
+  /** Plan por fases y paso a paso, si lo tiene. */
+  val plan: Plan? = null,
+)
+
+@Serializable
+data class PlanTargetOut(
+  val id: Int,
+  @SerialName("item_id") val itemId: Int,
+  val name: String,
+  val section: String? = null,
+  val level: Int? = null,
+  val target: Int? = null,
+  val order: Int? = null,
+  val done: Boolean = false,
+)
+
+@Serializable
+data class PlanPhaseOut(
+  val id: Int,
+  val number: Int = 0,
+  val title: String = "",
+  val rule: String? = null,
+  val target: Int? = null,
+  val done: Boolean = false,
+  val progress: List<Int> = listOf(0, 0),
+  val targets: List<PlanTargetOut> = emptyList(),
+  @SerialName("auto_order") val autoOrder: Boolean = false,
+)
+
+@Serializable data class PlanBlock(val name: String? = null, val current: Int? = null, val phases: List<PlanPhaseOut> = emptyList())
+
+@Serializable
+data class PlanStepOut(val id: Int, val number: Int = 0, val phase: String? = null, val who: String? = null, val text: String = "", val done: Boolean = false)
+
+@Serializable
+data class Plan(
+  val blocks: List<PlanBlock> = emptyList(),
+  val steps: List<PlanStepOut> = emptyList(),
+  @SerialName("next_step") val nextStep: Int? = null,
+  @SerialName("steps_done") val stepsDone: Int = 0,
+)
+
+@Serializable data class ProfileFact(val label: String, val value: String)
+
+@Serializable
+data class ProfileCharacter(
+  val name: String? = null,
+  val level: Int? = null,
+  val line: String? = null,
+  val extra: String? = null,
+  val image: String? = null,
+  /** Página del personaje (armería de WoW), si la hay. */
+  val url: String? = null,
+  /** Más datos al tocarlo (especialización, oficios, gremio...). */
+  val details: List<ProfileFact> = emptyList(),
+)
+
+@Serializable data class ProfileBar(val group: String = "", val name: String, val level: Int = 0, val progress: Double? = null)
+
+@Serializable
+data class GameProfile(
+  val source: String = "",
+  val title: String? = null,
+  val subtitle: String? = null,
+  val image: String? = null,
+  val url: String? = null,
+  val facts: List<ProfileFact> = emptyList(),
+  val characters: List<ProfileCharacter> = emptyList(),
+  val bars: List<ProfileBar> = emptyList(),
+  @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
+data class TodayRow(
+  val key: String,
+  val kind: String,
+  val game: String,
+  @SerialName("game_id") val gameId: Int? = null,
+  @SerialName("tracker_id") val trackerId: Int? = null,
+  @SerialName("cover_url") val coverUrl: String? = null,
+  val badge: String? = null,
+  val goal: String,
+  val detail: String? = null,
+  val done: Boolean = false,
+)
+
+@Serializable data class TodayOut(val today: List<TodayRow> = emptyList(), val rotated: Boolean = false)
+
+@Serializable data class Rotation(val weeks: Int = 0, val current: Int? = null)
+
+@Serializable
+data class UntrackedGame(
+  val id: Int,
+  val name: String,
+  val list: String? = null,
+  @SerialName("cover_url") val coverUrl: String? = null,
+)
+
+@Serializable
+data class RellenoOut(
+  val rotation: Rotation = Rotation(),
+  @SerialName("this_week") val thisWeek: List<Tracker> = emptyList(),
+  val daily: List<Tracker> = emptyList(),
+  val trackers: List<Tracker> = emptyList(),
+  val untracked: List<UntrackedGame> = emptyList(),
+  val today: List<TodayRow> = emptyList(),
+)
+
+@Serializable data class GoalGame(val id: Int, val name: String, @SerialName("cover_url") val coverUrl: String? = null)
+
+@Serializable
+data class Goal(
+  val id: Int,
+  val year: Int,
+  val month: Int? = null,
+  val category: String = "Backlog",
+  val text: String,
+  val done: Boolean = false,
+  val game: GoalGame? = null,
+)
+
+@Serializable data class GoalMonth(val month: Int, val goals: List<Goal> = emptyList(), val done: Int = 0)
+
+@Serializable
+data class GoalsOut(
+  val year: Int,
+  val years: List<Int> = emptyList(),
+  val annual: List<Goal> = emptyList(),
+  val months: List<GoalMonth> = emptyList(),
+  val categories: List<String> = emptyList(),
+)
+
+@Serializable data class RotationBody(val weeks: Int, val current: Int? = null)
+
+@Serializable data class NewTrackerBody(val game_id: Int, val kind: String = "checklist", val title: String? = null)
+
+@Serializable
+data class NewTrackerItemBody(
+  val name: String,
+  val section: String? = null,
+  val note: String? = null,
+  val level: Int? = null,
+  val target: Int? = null,
+)
+
+@Serializable
+data class NewGoalBody(val year: Int, val month: Int? = null, val category: String, val text: String)
+
+@Serializable data class IdsBody(val ids: List<Int>)
+
+@Serializable
+data class IntegrationsOut(
+  @SerialName("ff14_lodestone_id") val ff14LodestoneId: String = "",
+  @SerialName("wow_realm") val wowRealm: String = "",
+  @SerialName("wow_retail_characters") val wowRetailCharacters: String = "",
+  val gw2: Boolean = false,
+  val blizzard: Boolean = false,
+  @SerialName("last_sync") val lastSync: String? = null,
+  val running: Boolean = false,
+  val results: Map<String, JsonObject> = emptyMap(),
+)
+
+@Serializable
+data class IntegrationsBody(
+  @SerialName("ff14_lodestone_id") val ff14LodestoneId: String,
+  @SerialName("wow_realm") val wowRealm: String,
+  @SerialName("wow_retail_characters") val wowRetailCharacters: String,
+)
+
+
+/** Lista de juegos filtrada que se abre al tocar un subgénero, una plataforma, un año… */
+data class GameFilter(
+  val title: String,
+  val view: String = "collection",
+  val subgenreId: Int? = null,
+  val platform: String? = null,
+  val service: String? = null,
+  val genre: String? = null,
+  val tag: String? = null,
+  val year: Int? = null,
+)
+
+
+// ---------------------------------------------------------------- Sesiones y años
+
+@Serializable
+data class PlaySessionOut(
+  val id: Int,
+  @SerialName("game_id") val gameId: Int,
+  val game: String,
+  val day: String,
+  val minutes: Int,
+  val note: String? = null,
+  val source: String = "manual",
+  val confirmed: Boolean = true,
+)
+
+@Serializable
+data class SessionsOut(
+  val sessions: List<PlaySessionOut> = emptyList(),
+  @SerialName("total_minutes") val totalMinutes: Int? = null,
+  @SerialName("next_step") val nextStep: String? = null,
+)
+
+@Serializable
+data class SessionBody(
+  @SerialName("game_id") val gameId: Int,
+  val minutes: Int,
+  val day: String? = null,
+  val note: String? = null,
+  @SerialName("plan_step") val planStep: Boolean = false,
+)
+
+@Serializable data class WeekHours(val start: String, val hours: Double)
+@Serializable data class MonthHours(val month: String, val hours: Double)
+@Serializable data class GameHours(@SerialName("game_id") val gameId: Int, val name: String, val hours: Double)
+@Serializable data class Pace(val mode: String = "fixed", val fixed: Double = 2.0, val real: Double? = null)
+
+@Serializable
+data class SessionsSummary(
+  val weeks: List<WeekHours> = emptyList(),
+  val months: List<MonthHours> = emptyList(),
+  @SerialName("top_games") val topGames: List<GameHours> = emptyList(),
+  val pace: Pace = Pace(),
+)
+
+@Serializable data class LabelCount(val label: String, val games: Int)
+
+@Serializable
+data class YearSummary(
+  val year: Int,
+  val finished: Int = 0,
+  val completed: Int = 0,
+  val hours: Double = 0.0,
+  @SerialName("session_hours") val sessionHours: Double = 0.0,
+  @SerialName("avg_rating") val avgRating: Double? = null,
+  @SerialName("top_subgenres") val topSubgenres: List<LabelCount> = emptyList(),
+)
+
+@Serializable data class Longest(val name: String, val hours: Double? = null)
+
+@Serializable
+data class YearDetail(
+  val year: Int,
+  val games: List<GameCard> = emptyList(),
+  val best: List<String> = emptyList(),
+  val longest: Longest? = null,
+)
+
+@Serializable data class Backdrop(val url: String? = null, @SerialName("game_id") val gameId: Int? = null, val name: String? = null)

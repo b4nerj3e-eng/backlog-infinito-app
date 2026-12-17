@@ -1,0 +1,12 @@
+services:
+  backlog-infinito:
+    build: ./server
+    container_name: backlog-infinito
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data:Z
+      - ./import:/import:ro,Z
+    ports:
+      # Solo en local: el proxy inverso publica el servicio hacia fuera.
+      - "127.0.0.1:8787:8787"

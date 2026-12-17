@@ -1,0 +1,207 @@
+"""Convierte los modelos en el JSON que consume la app."""
+from __future__ import annotations
+
+from typing import Optional
+
+from sqlmodel import Session, select
+
+from .catalog import estimate_hours, remaining_hours
+from .deals import deal_out
+from .stores import store_playtime
+from .lanes import Schedule, ScheduledItem, find_clashes
+from .models import Copy, Entry, Game, GameList, Lane, LaneItem, ListItem, Subgenre
+
+
+def subgenre_out(sub: Optional[Subgenre]) -> Optional[dict]:
+    if sub is None:
+        return None
+    return {"id": sub.id, "family": sub.family, "variant": sub.variant, "label": sub.label, "color": sub.color}
+
+
+def copy_out(c: Copy) -> dict:
+    return {
+        "id": c.id,
+        "platform": c.platform,
+        "play_platform": c.play_platform,
+        "format": c.format,
+        "service": c.service,
+        "kind": c.kind,
+        "edition": c.edition,
+    }
+
+
+def hltb_out(game: Game) -> dict:
+    return {
+        "main": game.hltb_main,
+        "extra": game.hltb_extra,
+        "complete": game.hltb_complete,
+        "source": game.hltb_source,
+        "hltb_id": game.hltb_id,
+    }
+
+
+def game_card(session: Session, game: Game, entry: Optional[Entry] = None) -> dict:
+    """Versión corta para listas y cuadrículas."""
+    if entry is None:
+        entry = session.exec(select(Entry).where(Entry.game_id == game.id)).first()
+    sub = session.get(Subgenre, entry.subgenre_id) if entry and entry.subgenre_id else None
+    copies = session.exec(select(Copy).where(Copy.entry_id == entry.id)).all() if entry else []
+    principal = next((c for c in copies if c.kind == "principal"), copies[0] if copies else None)
+    return {
+        "id": game.id,
+        "igdb_id": game.igdb_id,
+        "name": game.name,
+        "release_date": game.release_date,
+        "cover_url": game.custom_cover_url or game.grid_url or game.cover_url,
+        "hltb_main": game.hltb_main,
+        "estimate_hours": estimate_hours(game, entry),
+        "remaining_hours": remaining_hours(game, entry),
+        "status": entry.status if entry else None,
+        "in_collection": bool(entry and entry.in_collection),
+        "wishlist": bool(entry and entry.wishlist),
+        "priority": entry.priority if entry else None,
+        "subgenre": subgenre_out(sub),
+        "tags": entry.tags if entry else [],
+        "my_rating": entry.rating if entry else None,
+        "platform": (principal.play_platform or principal.platform) if principal else None,
+        "kind": principal.kind if principal else None,
+        "added_at": entry.added_at if entry else None,
+        "completion_date": entry.completion_date if entry else None,
+        "price": (game.deal or {}).get("price"),
+        "cut": (game.deal or {}).get("cut"),
+    }
+
+
+def game_detail(session: Session, game: Game) -> dict:
+    entry = session.exec(select(Entry).where(Entry.game_id == game.id)).first()
+    card = game_card(session, game, entry)
+    copies = session.exec(select(Copy).where(Copy.entry_id == entry.id)).all() if entry else []
+    lists = []
+    for li in session.exec(select(ListItem).where(ListItem.game_id == game.id)).all():
+        gl = session.get(GameList, li.list_id)
+        lists.append({"id": gl.id, "name": gl.name, "role": gl.role, "notes": li.notes})
+    lane_info = None
+    item = session.exec(select(LaneItem).where(LaneItem.game_id == game.id)).first()
+    if item:
+        lane = session.get(Lane, item.lane_id)
+        lane_info = {"code": lane.code, "color": lane.color, "item_id": item.id, "done": item.done}
+    card.update(
+        {
+            "summary": game.summary,
+            "storyline": game.storyline,
+            "background_url": game.hero_url or game.background_url,
+            "cover_url_igdb": game.cover_url,
+            "genres": game.genres,
+            "themes": game.themes,
+            "platforms": game.platforms,
+            "developers": game.developers,
+            "screenshots": game.screenshots,
+            "videos": game.videos,
+            "similar": game.similar,
+            "rating": game.rating,
+            "hltb": hltb_out(game),
+            "entry": None
+            if entry is None
+            else {
+                "hours_played": entry.hours_played,
+                "estimate_hours": entry.estimate_hours,
+                "favourite": entry.favourite,
+                "preorder": entry.preorder,
+                "completion_date": entry.completion_date,
+                "notes": entry.notes,
+                "rating": entry.rating,
+                "review": entry.review,
+                "playtime_source": entry.playtime_source or "auto",
+                "store_playtime": store_playtime(session, game.id),
+            },
+            "copies": [copy_out(c) for c in copies],
+            "lists": lists,
+            "lane": lane_info,
+            "place": _place(session, game.id, entry),
+            "deal": deal_out(game),
+        }
+    )
+    return card
+
+
+def _place(session: Session, game_id: int, entry) -> Optional[str]:
+    from .place import current_place
+
+    return current_place(session, game_id, entry)
+
+
+def _active(session: Session) -> list[int]:
+    from .today import active_games
+
+    return active_games(session)
+
+
+def scheduled_item_out(session: Session, si: ScheduledItem, clashes: Optional[dict] = None) -> dict:
+    out = game_card(session, si.game, si.entry)
+    out.update(
+        {
+            "item_id": si.item.id,
+            "position": si.position,
+            "order": si.item.position,
+            "done": si.item.done,
+            "done_at": si.item.done_at,
+            "start": si.start,
+            "end": si.end,
+            "total_hours": si.total_hours,
+            "remaining_hours": si.remaining_hours,
+            "hours_played": si.entry.hours_played if si.entry else 0,
+            "notes": si.item.notes,
+            "clashes": (clashes or {}).get(si.item.id, []),
+            "active": si.game.id in _active(session),
+        }
+    )
+    return out
+
+
+def schedule_out(session: Session, schedule: Schedule) -> dict:
+    first = schedule.first_to_empty
+    clashes = find_clashes(schedule)
+    lanes = []
+    for sl in schedule.lanes:
+        lanes.append(
+            {
+                "code": sl.lane.code,
+                "name": sl.lane.name,
+                "color": sl.lane.color,
+                "pending": len(sl.pending),
+                "remaining_hours": round(sl.remaining_hours, 1),
+                "empties_on": sl.empties_on,
+                "current": scheduled_item_out(session, sl.current, clashes) if sl.current else None,
+                "items": [scheduled_item_out(session, si, clashes) for si in sl.items],
+            }
+        )
+    return {
+        "today": schedule.today,
+        "hours_per_day": schedule.hours_per_day,
+        "hours_per_lane_per_day": round(schedule.speed, 3),
+        "pending": schedule.pending_count,
+        "done": schedule.done_count,
+        "remaining_hours": round(schedule.remaining_hours, 1),
+        "end_with_full_lanes": schedule.full_lanes_end,
+        "end_of_last_lane": schedule.last_lane_end,
+        "first_to_empty": None
+        if first is None
+        else {
+            "code": first.lane.code,
+            "empties_on": first.empties_on,
+            "current_game": first.current.game.name if first.current else None,
+            "current_end": first.current.end if first.current else None,
+        },
+        # El juego en curso que antes se acaba: ahí entra el siguiente de su cola.
+        "next_to_finish": _next_to_finish(schedule),
+        "lanes": lanes,
+    }
+
+
+def _next_to_finish(schedule: Schedule) -> Optional[dict]:
+    current = [sl for sl in schedule.lanes if sl.current and sl.current.end]
+    if not current:
+        return None
+    sl = min(current, key=lambda l: l.current.end)
+    nxt = sl.pending[1].game.name if len(sl.pending) > 1 else None
+    return {"code": sl.lane.code, "game": sl.current.game.name, "end": sl.current.end, "next_game": nxt}

@@ -1,0 +1,155 @@
+"""Plataformas, estadísticas y copias de seguridad."""
+from __future__ import annotations
+
+import json
+from collections import Counter
+from datetime import date
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import Response
+from sqlmodel import Session, select
+
+from .. import backup, deals, stores
+from ..db import get_session
+from ..models import Copy, StoreGame
+from ..serialize import game_card
+from ..stats import build_stats
+
+router = APIRouter(prefix="/api", tags=["extras"])
+
+COMMON_PLATFORMS = [
+    "PC", "Steam Deck", "PS5", "PS4", "PS3", "PS2", "PS1", "PS Vita", "PSP",
+    "Switch 2", "Switch", "Wii U", "Wii", "GameCube", "3DS", "DS", "Game Boy Advance",
+    "Xbox Series", "Xbox One", "Xbox 360", "Retroid", "Dolphin", "Android", "iOS",
+]
+COMMON_SERVICES = ["Steam", "GOG", "Epic", "PSN", "PS Plus", "Nintendo eShop", "Xbox", "Game Pass"]
+
+
+def _merge(used: Counter, common: list[str]) -> list[dict]:
+    names = {n.lower(): n for n in common}
+    for n in used:
+        names.setdefault(n.lower(), n)
+    out = [{"name": n, "games": sum(c for u, c in used.items() if u.lower() == k)} for k, n in names.items()]
+    return sorted(out, key=lambda r: (-r["games"], r["name"].lower()))
+
+
+@router.get("/platforms")
+def platforms(session: Session = Depends(get_session)):
+    """Plataformas y tiendas para los desplegables: primero las que ya usas."""
+    copies = session.exec(select(Copy)).all()
+    owned = Counter(c.platform for c in copies if c.platform)
+    played = Counter(c.play_platform for c in copies if c.play_platform)
+    services = Counter(c.service for c in copies if c.service)
+    return {
+        "platforms": _merge(owned + played, COMMON_PLATFORMS),
+        "services": _merge(services, COMMON_SERVICES),
+    }
+
+
+@router.get("/stats")
+def stats(today: date | None = None, session: Session = Depends(get_session)):
+    return build_stats(session, today)
+
+
+@router.get("/backup")
+def export_backup(session: Session = Depends(get_session)):
+    data = backup.export_all(session)
+    name = f"backlog-infinito-{date.today().isoformat()}.json"
+    return Response(
+        backup.dumps(data),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.post("/backup/restore")
+async def restore_backup(file: UploadFile = File(...), session: Session = Depends(get_session)):
+    try:
+        data = json.loads(await file.read())
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(422, "El fichero no es un JSON válido.") from exc
+    backup.daily_snapshot()  # por si acaso, guarda cómo estaba antes
+    try:
+        counts = backup.restore_all(session, data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"restored": counts}
+
+
+@router.get("/backups")
+def server_backups():
+    return {"folder": str(backup.backups_dir()), "backups": backup.list_backups()}
+
+
+@router.get("/deals")
+async def wishlist_deals(force: bool = False, session: Session = Depends(get_session)):
+    """Precios de la wishlist, primero los que están más rebajados."""
+    client = deals.get_client()
+    games = await deals.refresh_deals(session, force)
+    rows = [{**game_card(session, g), "deal": deals.deal_out(g)} for g in games]
+    rows.sort(key=lambda r: (r["deal"] is None, -((r["deal"] or {}).get("cut") or 0), r["name"].lower()))
+    return {"configured": client.configured, "country": client.country, "games": rows}
+
+
+def _store_out(g: StoreGame) -> dict:
+    url = f"https://store.steampowered.com/app/{g.store_id}/" if g.store == "steam" else None
+    return {"id": g.id, "store": g.store, "store_id": g.store_id, "name": g.name, "first_seen": g.first_seen, "url": url}
+
+
+@router.get("/stores/new")
+def new_store_games(session: Session = Depends(get_session)):
+    """Juegos comprados desde que conectaste la tienda y que aún no has añadido ni ignorado."""
+    return {
+        "steam": stores.steam_configured(),
+        "psn": stores.psn_configured(),
+        "last_sync": stores.status["last_sync"],
+        "last_error": stores.status["last_error"],
+        "games": [_store_out(g) for g in stores.pending(session)],
+    }
+
+
+@router.post("/stores/sync")
+async def sync_stores(session: Session = Depends(get_session)):
+    new = await stores.sync_all(session)
+    return {"new": new, **new_store_games(session)}
+
+
+@router.post("/stores/{store_game_id}/handled")
+def handle_store_game(store_game_id: int, session: Session = Depends(get_session)):
+    g = session.get(StoreGame, store_game_id)
+    if not g:
+        raise HTTPException(404, "No existe.")
+    g.handled = True
+    session.add(g)
+    session.commit()
+    return new_store_games(session)
+
+
+@router.get("/backdrop")
+def backdrop(mode: str = "playing", session: Session = Depends(get_session)):
+    """Imagen de fondo para la app: del juego que estás jugando o de uno de tu colección (cambia cada día)."""
+    import random
+
+    from ..models import Entry, Game, LaneItem
+    from ..today import active_games
+
+    def art(g: Game | None) -> str | None:
+        if g is None:
+            return None
+        shots = g.screenshots or []
+        return g.hero_url or g.background_url or (shots[0] if shots else None)
+
+    if mode == "playing":
+        ids = list(active_games(session))
+        ids += [li.game_id for li in session.exec(select(LaneItem).where(LaneItem.done == False).order_by(LaneItem.position)).all()]  # noqa: E712
+        for gid in ids:
+            url = art(session.get(Game, gid))
+            if url:
+                g = session.get(Game, gid)
+                return {"url": url, "game_id": gid, "name": g.name}
+    rows = session.exec(select(Game).join(Entry, Entry.game_id == Game.id).where(Entry.in_collection == True)).all()  # noqa: E712
+    rows = [g for g in rows if art(g)]
+    if not rows:
+        return {"url": None}
+    g = random.Random(date.today().toordinal()).choice(sorted(rows, key=lambda x: x.id))
+    return {"url": art(g), "game_id": g.id, "name": g.name}
