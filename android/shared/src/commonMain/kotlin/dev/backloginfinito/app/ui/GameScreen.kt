@@ -338,8 +338,17 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
               onClick = { sessionDialog = true },
               modifier = Modifier.weight(1f),
               colors = ButtonDefaults.buttonColors(containerColor = laneColor, contentColor = Palette.background),
+              contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
             ) {
-              Text("Apuntar sesión", fontWeight = FontWeight.Bold)
+              // En el móvil el botón es estrecho: una sola línea y centrado
+              Text(
+                "Apuntar sesión",
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+              )
             }
           }
           val lane = game.lane
@@ -349,7 +358,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
               onClick = { finishDialog = true },
               modifier = Modifier.weight(1f),
             ) {
-              Text("Terminado")
+              Text("Terminado", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
           } else if (!game.inCollection) {
             androidx.compose.material3.Button(onClick = { addSheet = true }, modifier = Modifier.weight(1f)) {
