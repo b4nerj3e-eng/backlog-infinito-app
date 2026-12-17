@@ -75,6 +75,9 @@ def init_db() -> None:
         from .platforms import normalize_all
 
         normalize_all(session)
+        from .subgenre_guess import prune_subgenres
+
+        prune_subgenres(session)
         from .stores import fill_platforms_from_stores
 
         if fill_platforms_from_stores(session):

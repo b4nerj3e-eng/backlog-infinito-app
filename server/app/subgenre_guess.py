@@ -179,3 +179,31 @@ def apply_auto_subgenres(session: Session, scope: str = "finished") -> dict:
         set_ += 1
     session.commit()
     return {"set": set_, "without_data": no_data}
+
+
+# Subgéneros que son el mismo con otro nombre: se pasan sus juegos al de la derecha
+MERGE_SUBGENRES = {("Puzle", None): ("Estrategia / Puzle", None)}
+
+
+def prune_subgenres(session: Session) -> int:
+    """Une subgéneros repetidos y borra los que no tiene ningún juego. Devuelve cuántos quita."""
+    from .models import Entry
+
+    subs = session.exec(select(Subgenre)).all()
+    by_key = {(s.family, s.variant): s for s in subs}
+    removed = 0
+    for src_key, dst_key in MERGE_SUBGENRES.items():
+        src, dst = by_key.get(src_key), by_key.get(dst_key)
+        if src and dst and src.id != dst.id:
+            for e in session.exec(select(Entry).where(Entry.subgenre_id == src.id)).all():
+                e.subgenre_id = dst.id
+                session.add(e)
+    session.flush()
+    used = {e.subgenre_id for e in session.exec(select(Entry)).all() if e.subgenre_id}
+    for s in session.exec(select(Subgenre)).all():
+        if s.id not in used:
+            session.delete(s)
+            removed += 1
+    if removed:
+        session.commit()
+    return removed

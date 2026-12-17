@@ -98,7 +98,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statsContent(s: Stats
     item {
       StatCard("Por subgénero", "Pendientes y horas que te quedan") {
         val max = s.bySubgenre.maxOf { it.pending }.coerceAtLeast(1)
-        s.bySubgenre.filter { it.pending > 0 || it.finished > 0 }.forEach { r ->
+        s.bySubgenre.filter { it.pending > 0 }.forEach { r ->
           BarRow(
             label = r.label,
             value = r.pending.toFloat() / max,
