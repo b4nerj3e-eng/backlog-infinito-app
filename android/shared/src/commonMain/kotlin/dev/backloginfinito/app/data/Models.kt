@@ -185,6 +185,8 @@ data class GameDetail(
   val genres: List<String> = emptyList(),
   val themes: List<String> = emptyList(),
   val platforms: List<String> = emptyList(),
+  /** Las mismas, con los nombres de la app (PS5, Switch, PC…). */
+  @SerialName("igdb_platforms") val igdbPlatforms: List<String> = emptyList(),
   val developers: List<String> = emptyList(),
   val screenshots: List<String> = emptyList(),
   val videos: List<Video> = emptyList(),
@@ -623,6 +625,8 @@ data class GameFilter(
   val month: String? = null,
   /** «Dónde juegas»: plataforma donde lo juegas. */
   val playedOn: String? = null,
+  /** Solo los que tienen una plataforma en la que IGDB dice que no salió. */
+  val platformMismatch: Boolean = false,
 )
 
 

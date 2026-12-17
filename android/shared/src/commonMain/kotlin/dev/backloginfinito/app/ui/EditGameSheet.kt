@@ -226,7 +226,20 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
           .ifEmpty { "Sin plataforma" }
       var showPlayOn by remember { mutableStateOf(playPlatform.isNotBlank()) }
       Collapsible("Plataforma", platformSummary) {
-        SearchableField("Plataforma", platform, platformNames, { platform = it }, Modifier.fillMaxWidth())
+        // Solo las plataformas en las que salió según IGDB (si IGDB no dice nada, todas)
+        val igdbPlats = game.igdbPlatforms
+        val ownedOptions = if (igdbPlats.isEmpty()) platformNames else (igdbPlats + "Streaming").distinct()
+        SearchableField(
+          if (igdbPlats.isEmpty()) "Plataforma" else "Plataforma (las de IGDB)",
+          platform,
+          ownedOptions,
+          { platform = it },
+          Modifier.fillMaxWidth(),
+        )
+        if (igdbPlats.isNotEmpty() && platform.isNotBlank() && igdbPlats.none { it.equals(platform.trim(), ignoreCase = true) } &&
+          !platform.trim().equals("Streaming", ignoreCase = true)) {
+          Text("Según IGDB no salió en ${platform.trim()}: ${igdbPlats.joinToString(", ")}.", color = Palette.warning, fontSize = 12.sp)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
           formats.forEach { f ->
             FilterChip(

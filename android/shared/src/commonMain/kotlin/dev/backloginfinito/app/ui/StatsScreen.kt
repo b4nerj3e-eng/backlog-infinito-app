@@ -139,6 +139,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statsContent(s: Stats
             onClick = { open(GameFilter(title = "Juegas en ${p.name}", view = "all", playedOn = p.name)) },
           )
         }
+        androidx.compose.material3.TextButton(onClick = {
+          open(GameFilter(title = "Plataforma que no cuadra con IGDB", view = "all", platformMismatch = true))
+        }) { Text("Revisar plataformas que no cuadran con IGDB") }
       }
     }
   }

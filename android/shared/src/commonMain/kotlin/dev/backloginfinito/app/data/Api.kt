@@ -173,6 +173,7 @@ class Api(baseUrl: String, private val token: String) {
       f.year?.let { parameter("year", it) }
       f.month?.let { parameter("month", it) }
       f.playedOn?.let { parameter("played_on", it) }
+      if (f.platformMismatch) parameter("platform_mismatch", true)
       parameter("sort", sort)
       parameter("desc", sort == "completed")
       parameter("group", group)

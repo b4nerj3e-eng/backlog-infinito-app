@@ -40,3 +40,14 @@ def test_plataforma_desde_tiendas_solo_si_no_tiene(client):
         ca = s.exec(select(Copy).where(Copy.entry_id == ea.id)).one()
         assert (ca.platform, ca.format, ca.service) == ("PS5", "Digital", "PSN")
         assert [c.platform for c in s.exec(select(Copy).where(Copy.entry_id == eb.id)).all()] == ["Switch"]
+
+
+def test_igdb_platforms_and_mismatch():
+    from app.models import Game
+    from app.platforms import igdb_platforms, platform_mismatch
+
+    g = Game(name="X", platforms=["PC", "PS4", "NSW", "XONE"])
+    assert igdb_platforms(g) == ["PC", "PS4", "Switch", "Xbox One"]
+    assert not platform_mismatch(g, Copy(entry_id=1, platform="PlayStation 4"))
+    assert platform_mismatch(g, Copy(entry_id=1, platform="PS5"))
+    assert not platform_mismatch(Game(name="Y", platforms=[]), Copy(entry_id=1, platform="PS5"))

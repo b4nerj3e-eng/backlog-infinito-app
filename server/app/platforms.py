@@ -33,6 +33,46 @@ ALIASES = {
 _FORMAT_IN_NAME = re.compile(r"\s*\((f[ií]sico|digital)\)\s*$", re.IGNORECASE)
 
 
+# IGDB guarda abreviaturas («NSW», «XONE»…): se pasan a los mismos nombres cortos que usa la app
+IGDB_ALIASES = {
+    "pc": "PC", "win": "PC", "pc (microsoft windows)": "PC",
+    "ps": "PS1", "psx": "PS1", "ps1": "PS1",
+    "vita": "PS Vita", "psvita": "PS Vita", "ps vita": "PS Vita",
+    "nsw": "Switch", "switch": "Switch", "ns2": "Switch 2", "switch 2": "Switch 2", "nsw2": "Switch 2",
+    "nds": "DS", "ds": "DS", "3ds": "3DS", "n3ds": "3DS", "new 3ds": "3DS",
+    "gba": "Game Boy Advance", "ngc": "GameCube", "gcn": "GameCube", "gc": "GameCube",
+    "wiiu": "Wii U", "wii u": "Wii U",
+    "xone": "Xbox One", "x360": "Xbox 360", "xbox": "Xbox",
+    "series x|s": "Xbox Series", "xbsx": "Xbox Series", "xsx": "Xbox Series", "xbox series x|s": "Xbox Series",
+}
+
+
+def canonical_igdb(name: Optional[str]) -> Optional[str]:
+    if not name:
+        return None
+    return IGDB_ALIASES.get(name.strip().lower()) or canonical(name)
+
+
+def igdb_platforms(game) -> list[str]:
+    """Plataformas en las que salió el juego según IGDB, con los nombres de la app (sin repetir)."""
+    return list(dict.fromkeys(p for p in (canonical_igdb(x) for x in (game.platforms or [])) if p))
+
+
+# Se dan por buenas aunque IGDB no las nombre
+ALWAYS_OK = {"streaming", "sin plataforma"}
+
+
+def platform_mismatch(game, copy: Optional[Copy]) -> bool:
+    """True si la plataforma que tienes puesta no está entre las de IGDB (solo si IGDB dice alguna)."""
+    if copy is None or not copy.platform:
+        return False
+    allowed = {p.lower() for p in igdb_platforms(game)}
+    if not allowed:
+        return False
+    plat = canonical(copy.platform).lower()
+    return plat not in allowed and plat not in ALWAYS_OK
+
+
 def canonical(name: Optional[str]) -> Optional[str]:
     if not name or not name.strip():
         return None

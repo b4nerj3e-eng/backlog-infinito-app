@@ -10,6 +10,7 @@ from .deals import deal_out
 from .stores import store_playtime
 from .lanes import Schedule, ScheduledItem, find_clashes
 from .models import Copy, Entry, Game, GameList, Lane, LaneItem, ListItem, Subgenre
+from .platforms import igdb_platforms
 
 
 def subgenre_out(sub: Optional[Subgenre]) -> Optional[dict]:
@@ -94,6 +95,7 @@ def game_detail(session: Session, game: Game) -> dict:
             "genres": game.genres,
             "themes": game.themes,
             "platforms": game.platforms,
+            "igdb_platforms": igdb_platforms(game),
             "developers": game.developers,
             "screenshots": game.screenshots,
             "videos": game.videos,
