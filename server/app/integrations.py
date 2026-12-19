@@ -869,6 +869,14 @@ def start_background_sync() -> bool:
         from .db import get_engine
 
         try:
+            # El botón de sincronizar de Relleno también mira Steam y PSN (horas nuevas → sesión propuesta).
+            try:
+                from . import stores
+
+                with Session(get_engine()) as session:
+                    await stores.sync_all(session)
+            except Exception:  # pragma: no cover
+                log.exception("Fallo revisando Steam/PSN")
             with Session(get_engine()) as session:
                 await sync_all(session)
         finally:
