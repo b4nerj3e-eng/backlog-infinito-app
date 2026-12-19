@@ -837,3 +837,14 @@ def test_bulk_edit(client):
         assert d["subgenre"]["id"] == subs[0]["id"] and "Prueba" in d["tags"]
     client.post("/api/games/bulk", json={"ids": ids, "remove_tags": ["Prueba"]})
     assert "Prueba" not in client.get(f"/api/games/{ids[0]}").json()["tags"]
+
+
+def test_finishing_active_game_marks_the_next_as_playing(client):
+    _load(client)
+    client.put("/api/settings", json={"parallel_games": 1})
+    data = client.get("/api/lanes").json()
+    outlaws = data["lanes"][0]["current"]
+    client.put(f"/api/lanes/active/{outlaws['id']}", json={"active": True})
+    data = client.post(f"/api/lanes/items/{outlaws['item_id']}/done", json={}).json()
+    playing = [l["current"]["name"] for l in data["lanes"] if l["current"] and l["current"]["active"]]
+    assert playing == ["Tactics Ogre: Reborn"]

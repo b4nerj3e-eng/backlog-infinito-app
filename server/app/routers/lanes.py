@@ -188,11 +188,24 @@ def finish_item(item_id: int, body: Finish = Finish(), session: Session = Depend
         entry.review = body.review.strip() or None
     touch(entry)
     _mark_current_playing(session, item.lane_id)
-    from ..today import set_active
+    from .. import app_settings
+    from ..today import active_games, set_active
 
+    was_active = item.game_id in active_games(session)
     set_active(session, item.game_id, False)
+    session.flush()
+    schedule = _schedule(session)
+    if was_active and app_settings.parallel_games(session) > 0:
+        # Ocupa su hueco el juego que el cálculo pone a empezar hoy: pasa a «Jugando ahora».
+        active = set(active_games(session))
+        for sl in schedule.lanes:
+            c = sl.current
+            if c and c.start == schedule.today and c.game.id not in active:
+                set_active(session, c.game.id, True)
+                schedule = _schedule(session)
+                break
     session.commit()
-    return schedule_out(session, _schedule(session))
+    return schedule_out(session, schedule)
 
 
 class Active(BaseModel):

@@ -155,7 +155,11 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
     slots = schedule.slots
     queues = {i: list(sl.pending) for i, sl in enumerate(schedule.lanes)}
     queues = {i: q for i, q in queues.items() if q}
-    last_turn = {i: -1.0 for i in queues}  # cuándo jugó el carril por última vez (-1 = nunca)
+    # Cuándo terminó el carril su último juego (días respecto a hoy; nunca = muy atrás), para turnarse.
+    last_turn: dict[int, float] = {}
+    for i in queues:
+        dones = [si.item.done_at for si in schedule.lanes[i].items if si.item.done and si.item.done_at]
+        last_turn[i] = float((max(dones) - today).days) if dones else -1e9
     running: dict[int, float] = {}  # carril -> horas que le quedan al juego en curso
     now = 0.0
 
