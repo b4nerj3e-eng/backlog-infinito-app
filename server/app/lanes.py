@@ -1,8 +1,8 @@
 """Cálculo de los carriles: qué se juega ahora, colas y fechas de fin.
 
 Regla: juegas a la vez N juegos (ajuste «juegos a la vez», 2 por defecto) y las
-horas del día se reparten entre ellos. Empiezan los marcados «Jugando ahora» y, si
-quedan huecos, los carriles en orden. Cuando acabas uno, el hueco pasa al carril
+horas del día se reparten entre los que estén en marcha. Si hay marcados «Jugando
+ahora», solo esos están en marcha hoy; si no, los carriles en orden. Cuando acabas uno, el hueco pasa al carril
 que lleva más tiempo esperando sin repetir el subgénero de lo que está en marcha
 (los demás carriles hacen cola). Con N = número de
 carriles sale la regla del Excel: cada carril avanza a horas_al_día / carriles.
@@ -201,7 +201,10 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
     for i, q in list(queues.items()):
         if q[0].game.id in active_ids:
             start(i)
-    fill()
+    # Si has marcado alguno, hoy juegas solo esos (todas las horas para ellos);
+    # los huecos libres se llenan cuando acabe uno. Sin marcados, se llenan ya.
+    if not running:
+        fill()
 
     while running:
         # Con «todos los carriles» cada uno va siempre a horas/carriles (regla del Excel);

@@ -149,3 +149,15 @@ def test_schedule_avoids_same_subgenre_at_once(session):
     c1, c2 = s.lanes
     assert c1.current.start == today
     assert c2.current.start == date(2026, 12, 22)  # espera a que acabe el de C1 (19 h a 2 h/día)
+
+
+def test_schedule_only_marked_games_run_today(session):
+    _import_ib(session)
+    import_carriles_excel(session, build_excel())
+    today = date(2026, 12, 12)
+    tactics = build_schedule(session, 2, today=today).lanes[1].current.game.id
+    # Dos a la vez, pero solo uno marcado: hoy le van las 2 h enteras.
+    s = build_schedule(session, 2, today=today, parallel=2, active_ids=[tactics])
+    c1, c2 = s.lanes
+    assert c2.current.end == date(2027, 1, 8)  # 53 h / 2 = 26,5 días
+    assert c1.current.start == date(2027, 1, 8)
