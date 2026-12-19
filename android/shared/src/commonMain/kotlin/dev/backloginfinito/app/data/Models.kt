@@ -704,3 +704,13 @@ data class YearDetail(
 )
 
 @Serializable data class Backdrop(val url: String? = null, @SerialName("game_id") val gameId: Int? = null, val name: String? = null)
+
+
+/** Aviso que tienes que resolver tú (p. ej. renovar el NPSSO de PlayStation). */
+@Serializable
+data class AlertOut(
+  val key: String,
+  val title: String,
+  val text: String,
+  val since: String? = null,
+)

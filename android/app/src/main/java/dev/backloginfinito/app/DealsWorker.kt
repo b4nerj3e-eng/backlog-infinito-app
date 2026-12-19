@@ -43,7 +43,9 @@ class DealsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         return Result.retry()
       }
     val releases = runCatching { api.wishlistReleases(0) }.getOrDefault(emptyList())
+    val alerts = runCatching { api.alerts() }.getOrDefault(emptyList())
     api.close()
+    notifyAlerts(alerts)
     notifyReleases(releases.filter { (it.daysLeft ?: 1) <= 0 })
     TodayWidget.refresh(applicationContext)
     val lows = games.filter { it.deal?.atLow == true && it.deal?.price != null }
@@ -61,6 +63,17 @@ class DealsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     return Result.success()
   }
 
+  /** Avisa una vez de cada fallo (p. ej. el NPSSO de PlayStation caducado), hasta que se arregle y vuelva a fallar. */
+  private fun notifyAlerts(alerts: List<dev.backloginfinito.app.data.AlertOut>) {
+    val store = applicationContext.getSharedPreferences("avisos", Context.MODE_PRIVATE)
+    val seen = store.getStringSet(KEY_ALERTS, emptySet()).orEmpty()
+    val now = alerts.map { "${it.key}:${it.since}" }.toSet()
+    store.edit().putStringSet(KEY_ALERTS, now).apply()
+    alerts.filter { "${it.key}:${it.since}" !in seen }.forEach {
+      notify(applicationContext, -1000 - it.key.hashCode() % 1000, it.title, it.text, CHANNEL_ALERTS, "Avisos del servidor")
+    }
+  }
+
   /** Avisa una vez de cada juego de la wishlist que sale hoy (o salió ayer). */
   private fun notifyReleases(out: List<dev.backloginfinito.app.data.GameCard>) {
     val store = applicationContext.getSharedPreferences("avisos", Context.MODE_PRIVATE)
@@ -75,6 +88,8 @@ class DealsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
   companion object {
     private const val KEY_RELEASES = "lanzamientos"
+    private const val KEY_ALERTS = "avisos_servidor"
+    private const val CHANNEL_ALERTS = "avisos"
     private const val CHANNEL_RELEASES = "lanzamientos"
     private const val KEY = "minimos"
     private const val KEY_READY = "minimos_listo"
@@ -117,6 +132,7 @@ class DealsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
           .setSmallIcon(R.drawable.ic_notification)
           .setContentTitle(title)
           .setContentText(text)
+          .setStyle(NotificationCompat.BigTextStyle().bigText(text))
           .setContentIntent(open)
           .setAutoCancel(true)
           .build()

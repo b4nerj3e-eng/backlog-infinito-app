@@ -122,6 +122,46 @@ async def fetch_psn_played() -> list[dict]:
     return out
 
 
+def _remember_psn_error(session: Session, error: Optional[str]) -> None:
+    """Guarda el fallo de PSN (con la fecha del primero) para avisar en la app; se borra al volver a funcionar."""
+    from . import app_settings
+
+    if error is None:
+        if app_settings.get_value(session, "psn_error"):
+            app_settings.set_value(session, "psn_error", "")
+            app_settings.set_value(session, "psn_error_since", "")
+            session.commit()
+        return
+    app_settings.set_value(session, "psn_error", error[:300])
+    if not app_settings.get_value(session, "psn_error_since"):
+        app_settings.set_value(session, "psn_error_since", utcnow().isoformat())
+    session.commit()
+
+
+def alerts(session: Session) -> list[dict]:
+    """Avisos para la app: cosas que tienes que arreglar tú (p. ej. renovar el NPSSO de PlayStation)."""
+    from . import app_settings
+
+    out = []
+    err = app_settings.get_value(session, "psn_error")
+    if err and psn_configured():
+        expired = "npsso" in err.lower() or "caducado" in err.lower()
+        out.append(
+            {
+                "key": "psn",
+                "since": app_settings.get_value(session, "psn_error_since") or None,
+                "title": "PlayStation: renueva el NPSSO" if expired else "PlayStation no sincroniza",
+                "text": (
+                    "Con tu sesión iniciada en playstation.com abre ca.account.sony.com/api/v1/ssocookie, "
+                    "copia el valor «npsso», ponlo en PSN_NPSSO del .env del servidor y reinícialo."
+                    if expired
+                    else f"Último error: {err}"
+                ),
+            }
+        )
+    return out
+
+
 async def sync_psn(session: Session) -> int:
     """Guarda las horas de PlayStation. No avisa de compras: solo sirve para las horas."""
     if _psn_fetcher is None and not psn_configured():
@@ -131,7 +171,9 @@ async def sync_psn(session: Session) -> int:
     except Exception as exc:
         status["last_error"] = f"PlayStation: {exc}"
         log.warning("No pude leer las horas de PlayStation: %r", exc)
+        _remember_psn_error(session, str(exc))
         return 0
+    _remember_psn_error(session, None)
     rows = {g.store_id: g for g in session.exec(select(StoreGame).where(StoreGame.store == "psn")).all()}
     for g in played:
         if not g["store_id"]:

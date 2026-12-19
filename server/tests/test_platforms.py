@@ -51,3 +51,29 @@ def test_igdb_platforms_and_mismatch():
     assert not platform_mismatch(g, Copy(entry_id=1, platform="PlayStation 4"))
     assert platform_mismatch(g, Copy(entry_id=1, platform="PS5"))
     assert not platform_mismatch(Game(name="Y", platforms=[]), Copy(entry_id=1, platform="PS5"))
+
+
+def test_aviso_psn_caducado(client, monkeypatch):
+    import asyncio
+
+    from sqlmodel import Session
+
+    from app import stores
+    from app.db import get_engine
+
+    async def boom():
+        raise RuntimeError("el NPSSO no vale o ha caducado; saca uno nuevo")
+
+    async def ok():
+        return []
+
+    monkeypatch.setattr(stores, "psn_configured", lambda: True)
+    monkeypatch.setattr(stores, "_psn_fetcher", boom)
+    with Session(get_engine()) as s:
+        asyncio.run(stores.sync_psn(s))
+    alerts = client.get("/api/alerts").json()
+    assert alerts and alerts[0]["key"] == "psn" and "NPSSO" in alerts[0]["title"] and alerts[0]["since"]
+    monkeypatch.setattr(stores, "_psn_fetcher", ok)
+    with Session(get_engine()) as s:
+        asyncio.run(stores.sync_psn(s))
+    assert client.get("/api/alerts").json() == []

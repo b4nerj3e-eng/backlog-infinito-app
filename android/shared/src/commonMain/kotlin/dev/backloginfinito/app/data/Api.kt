@@ -271,6 +271,8 @@ class Api(baseUrl: String, private val token: String) {
 
   suspend fun stats(): StatsOut = getJson("/api/stats")
 
+  suspend fun alerts(): List<AlertOut> = getJson("/api/alerts")
+
   suspend fun deals(force: Boolean = false): DealsOut = getJson("/api/deals") { if (force) parameter("force", true) }
 
   suspend fun exportBackup(): ByteArray = check(http.get(url("/api/backup"))).body()

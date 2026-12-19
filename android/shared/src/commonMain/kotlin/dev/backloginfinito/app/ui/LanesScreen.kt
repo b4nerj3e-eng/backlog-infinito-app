@@ -77,6 +77,7 @@ fun LanesScreen() {
   var suggestLane by remember { mutableStateOf<String?>(null) }
   var justFinished by remember { mutableStateOf<String?>(null) }
   val storeGames = rememberLoad { app.api.newStoreGames() }
+  val alerts = rememberLoad { runCatching { app.api.alerts() }.getOrDefault(emptyList()) }
   var storeSheet by remember { mutableStateOf(false) }
 
   var layout by remember { mutableStateOf(app.prefs.lanesLayout) }
@@ -98,6 +99,7 @@ fun LanesScreen() {
       }
       when {
         lanes != null -> {
+          alerts.value.orEmpty().forEach { a -> item(key = "alert-${a.key}") { AlertBanner(a) } }
           storeGames.value?.games?.takeIf { it.isNotEmpty() }?.let { news ->
             item { NewPurchasesBanner(news.size) { storeSheet = true } }
           }
@@ -809,5 +811,22 @@ private fun LanesTimeline(lanes: LanesOut) {
         }
       }
     }
+  }
+}
+
+
+/** Aviso de algo que tienes que arreglar tú (token caducado…). */
+@Composable
+private fun AlertBanner(a: dev.backloginfinito.app.data.AlertOut) {
+  Column(
+    Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+      .fillMaxWidth()
+      .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+      .background(Palette.warningBg)
+      .padding(14.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    Text("⚠ ${a.title}", color = Palette.warning, fontWeight = FontWeight.Bold)
+    Text(a.text, color = Palette.text, fontSize = 12.5.sp)
   }
 }

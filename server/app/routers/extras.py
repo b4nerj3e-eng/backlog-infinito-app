@@ -108,6 +108,12 @@ def new_store_games(session: Session = Depends(get_session)):
     }
 
 
+@router.get("/alerts")
+def get_alerts(session: Session = Depends(get_session)):
+    """Avisos que tienes que resolver tú (token de PlayStation caducado…)."""
+    return stores.alerts(session)
+
+
 @router.post("/stores/sync")
 async def sync_stores(session: Session = Depends(get_session)):
     new = await stores.sync_all(session)
