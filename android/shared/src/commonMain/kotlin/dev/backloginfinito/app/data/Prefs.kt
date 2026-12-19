@@ -49,6 +49,15 @@ class Prefs {
     get() = store.get("cover_size_mobile")?.toFloatOrNull() ?: 105f
     set(value) = store.set("cover_size_mobile", value.toString())
 
+  /** Columnas de carátulas en la web y en el móvil (null = según el ancho). Cada paso de la barra es una columna. */
+  var coverColumns: Int?
+    get() = store.get("cover_columns")?.toIntOrNull()
+    set(value) = store.set("cover_columns", value?.toString().orEmpty())
+
+  var coverColumnsMobile: Int?
+    get() = store.get("cover_columns_mobile")?.toIntOrNull()
+    set(value) = store.set("cover_columns_mobile", value?.toString().orEmpty())
+
   /** En Todo y En colección: mostrar también los terminados. */
   var showFinished: Boolean
     get() = store.get("show_finished") != "0"

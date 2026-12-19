@@ -142,15 +142,23 @@ fun CollectionScreen() {
   androidx.compose.foundation.layout.BoxWithConstraints {
   // El tamaño de las carátulas se ajusta con la barra (móvil y web, cada uno el suyo)
   val wide = maxWidth > 700.dp
-  var coverSize by remember(wide) { mutableStateOf(if (wide) app.prefs.coverSize else app.prefs.coverSizeMobile) }
-  val sizeRange = if (wide) 100f..340f else 80f..200f
+  // Cada paso de la barra quita o pone una columna, así siempre se nota el cambio.
+  val colRange = if (wide) 2..12 else 1..5
+  val usable = maxWidth - 32.dp
+  fun fromWidth(size: Float) = ((usable + 10.dp) / (size.dp + 10.dp)).toInt().coerceIn(colRange.first, colRange.last)
+  var columns by remember(wide) {
+    mutableStateOf(
+      (if (wide) app.prefs.coverColumns else app.prefs.coverColumnsMobile)
+        ?: fromWidth(if (wide) app.prefs.coverSize else app.prefs.coverSizeMobile)
+    )
+  }
   fun saveSize() {
-    if (wide) app.prefs.coverSize = coverSize else app.prefs.coverSizeMobile = coverSize
+    if (wide) app.prefs.coverColumns = columns else app.prefs.coverColumnsMobile = columns
   }
   LazyVerticalGrid(
     state = grid,
     columns =
-      if (!isList) GridCells.Adaptive(coverSize.dp) else GridCells.Fixed(3),
+      if (!isList) GridCells.Fixed(columns) else GridCells.Fixed(3),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -255,10 +263,10 @@ fun CollectionScreen() {
           }
           if (!isList) {
             CoverSizeBar(
-              value = coverSize,
-              range = sizeRange,
+              columns = columns,
+              range = colRange,
               width = if (wide) 200.dp else 120.dp,
-              onChange = { coverSize = it },
+              onChange = { columns = it },
               onDone = { saveSize() },
             )
           }
@@ -525,29 +533,30 @@ fun GameRow(card: GameCard, compact: Boolean, deal: Deal? = null, selected: Bool
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CoverSizeBar(
-  value: Float,
-  range: ClosedFloatingPointRange<Float>,
+  columns: Int,
+  range: IntRange,
   width: androidx.compose.ui.unit.Dp,
-  onChange: (Float) -> Unit,
+  onChange: (Int) -> Unit,
   onDone: () -> Unit,
 ) {
-  val step = (range.endInclusive - range.start) / 8f
-  fun nudge(d: Float) {
-    onChange((value + d).coerceIn(range.start, range.endInclusive))
+  // La barra va de pequeñas (muchas columnas) a grandes (pocas): posición = máximo - columnas.
+  fun nudge(bigger: Boolean) {
+    onChange((if (bigger) columns - 1 else columns + 1).coerceIn(range.first, range.last))
     onDone()
   }
   Row(
     Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(horizontal = 2.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    androidx.compose.material3.IconButton(onClick = { nudge(-step) }, modifier = Modifier.size(36.dp)) {
+    androidx.compose.material3.IconButton(onClick = { nudge(false) }, modifier = Modifier.size(36.dp)) {
       Icon(Icons.Outlined.ViewModule, contentDescription = "Carátulas más pequeñas", tint = Palette.textMuted, modifier = Modifier.size(16.dp))
     }
     androidx.compose.material3.Slider(
-      value = value,
-      onValueChange = onChange,
+      value = (range.last + range.first - columns).toFloat(),
+      onValueChange = { onChange(range.last + range.first - kotlin.math.round(it).toInt()) },
       onValueChangeFinished = onDone,
-      valueRange = range,
+      valueRange = range.first.toFloat()..range.last.toFloat(),
+      steps = (range.last - range.first - 1).coerceAtLeast(0),
       colors =
         androidx.compose.material3.SliderDefaults.colors(
           thumbColor = Palette.accent,
@@ -556,7 +565,7 @@ private fun CoverSizeBar(
         ),
       modifier = Modifier.width(width).height(28.dp),
     )
-    androidx.compose.material3.IconButton(onClick = { nudge(step) }, modifier = Modifier.size(36.dp)) {
+    androidx.compose.material3.IconButton(onClick = { nudge(true) }, modifier = Modifier.size(36.dp)) {
       Icon(Icons.Outlined.GridView, contentDescription = "Carátulas más grandes", tint = Palette.textMuted, modifier = Modifier.size(22.dp))
     }
   }
