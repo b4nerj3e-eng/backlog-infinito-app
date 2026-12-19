@@ -133,3 +133,19 @@ def test_schedule_playing_fewer_games_than_lanes(session):
     # Dos a la vez con dos carriles: 1 h/día cada uno mientras ambos tengan juegos.
     s = build_schedule(session, 2, today=today, parallel=2)
     assert s.lanes[0].current.end == date(2026, 12, 31)
+
+
+def test_schedule_avoids_same_subgenre_at_once(session):
+    _import_ib(session)
+    import_carriles_excel(session, build_excel())
+    today = date(2026, 12, 12)
+    s = build_schedule(session, 2, today=today, parallel=2)
+    c1, c2 = s.lanes
+    # Ponemos el juego en curso de C2 con el mismo subgénero que el de C1.
+    c2.current.entry.subgenre_id = c1.current.entry.subgenre_id or c2.current.entry.subgenre_id
+    c1.current.entry.subgenre_id = c2.current.entry.subgenre_id
+    session.commit()
+    s = build_schedule(session, 2, today=today, parallel=2)
+    c1, c2 = s.lanes
+    assert c1.current.start == today
+    assert c2.current.start == date(2026, 12, 22)  # espera a que acabe el de C1 (19 h a 2 h/día)

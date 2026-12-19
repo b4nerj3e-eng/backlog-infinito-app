@@ -3,7 +3,8 @@
 Regla: juegas a la vez N juegos (ajuste «juegos a la vez», 2 por defecto) y las
 horas del día se reparten entre ellos. Empiezan los marcados «Jugando ahora» y, si
 quedan huecos, los carriles en orden. Cuando acabas uno, el hueco pasa al carril
-que lleva más tiempo esperando (los demás carriles hacen cola). Con N = número de
+que lleva más tiempo esperando sin repetir el subgénero de lo que está en marcha
+(los demás carriles hacen cola). Con N = número de
 carriles sale la regla del Excel: cada carril avanza a horas_al_día / carriles.
 """
 from __future__ import annotations
@@ -173,11 +174,23 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
             return
         queues.pop(i, None)
 
+    def family(i: int) -> Optional[str]:
+        sub = queues[i][0].subgenre if queues.get(i) else None
+        return sub.family if sub else None
+
     def fill() -> None:
         while len(running) < slots:
             waiting = [i for i in queues if i not in running]
             if not waiting:
                 return
+            if schedule.parallel > 0:
+                # No empieza un juego del mismo subgénero que otro en marcha: entra antes otro carril.
+                # Si todos chocan, el hueco espera (sus horas van a los que están en marcha).
+                busy = {family(i) for i in running} - {None}
+                free = [i for i in waiting if family(i) not in busy]
+                if not free and running:
+                    return
+                waiting = free or waiting
             start(min(waiting, key=lambda i: (last_turn[i], i)))
 
     # Primero los carriles cuyo juego en curso está marcado «Jugando ahora».
