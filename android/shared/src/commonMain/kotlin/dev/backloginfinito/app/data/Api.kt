@@ -211,8 +211,8 @@ class Api(baseUrl: String, private val token: String) {
 
   suspend fun settings(): SettingsOut = getJson("/api/settings")
 
-  suspend fun saveSettings(hoursPerDay: Double? = null, paceMode: String? = null): SettingsOut =
-    send("PUT", "/api/settings", SettingsBody(hoursPerDay, paceMode))
+  suspend fun saveSettings(hoursPerDay: Double? = null, paceMode: String? = null, parallelGames: Int? = null): SettingsOut =
+    send("PUT", "/api/settings", SettingsBody(hoursPerDay, paceMode, parallelGames))
 
   // Sesiones
   suspend fun sessions(gameId: Int? = null, limit: Int = 50): SessionsOut =

@@ -21,7 +21,16 @@ router = APIRouter(prefix="/api/lanes", tags=["carriles"])
 
 
 def _schedule(session: Session, today: Optional[date] = None):
-    return build_schedule(session, effective_hours_per_day(session, today), today)
+    from .. import app_settings
+    from ..today import active_games
+
+    return build_schedule(
+        session,
+        effective_hours_per_day(session, today),
+        today,
+        parallel=app_settings.parallel_games(session),
+        active_ids=active_games(session),
+    )
 
 
 def _lane(session: Session, code: str) -> Lane:

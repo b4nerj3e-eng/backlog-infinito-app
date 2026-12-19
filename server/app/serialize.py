@@ -173,6 +173,10 @@ def schedule_out(session: Session, schedule: Schedule) -> dict:
                 "pending": len(sl.pending),
                 "remaining_hours": round(sl.remaining_hours, 1),
                 "empties_on": sl.empties_on,
+                # Si el carril espera turno (juegas menos juegos a la vez que carriles): cuándo empieza.
+                "waiting_until": sl.current.start
+                if sl.current and sl.current.start and sl.current.start > schedule.today
+                else None,
                 "current": scheduled_item_out(session, sl.current, clashes) if sl.current else None,
                 "items": [scheduled_item_out(session, si, clashes) for si in sl.items],
             }
@@ -181,6 +185,7 @@ def schedule_out(session: Session, schedule: Schedule) -> dict:
         "today": schedule.today,
         "hours_per_day": schedule.hours_per_day,
         "hours_per_lane_per_day": round(schedule.speed, 3),
+        "parallel": schedule.slots,
         "pending": schedule.pending_count,
         "done": schedule.done_count,
         "remaining_hours": round(schedule.remaining_hours, 1),

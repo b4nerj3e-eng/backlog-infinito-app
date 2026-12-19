@@ -20,6 +20,8 @@ class SettingsBody(BaseModel):
     hours_per_day: Optional[float] = Field(default=None, gt=0, le=24)
     # fixed: las horas/día que pones; real: tu media de las últimas 4 semanas según las sesiones
     pace_mode: Optional[Literal["fixed", "real"]] = None
+    # Juegos de los carriles que llevas a la vez; 0 = todos los carriles a la vez
+    parallel_games: Optional[int] = Field(default=None, ge=0, le=20)
 
 
 def _settings_out(session: Session) -> dict:
@@ -28,6 +30,7 @@ def _settings_out(session: Session) -> dict:
     return {
         "hours_per_day": app_settings.hours_per_day(session),
         "pace_mode": pace_mode(session),
+        "parallel_games": app_settings.parallel_games(session),
         "real_hours_per_day": real_pace(session),
     }
 
@@ -41,6 +44,8 @@ def get_settings_(session: Session = Depends(get_session)):
 def put_settings(body: SettingsBody, session: Session = Depends(get_session)):
     if body.hours_per_day is not None:
         app_settings.set_value(session, "hours_per_day", str(body.hours_per_day))
+    if body.parallel_games is not None:
+        app_settings.set_value(session, "parallel_games", str(body.parallel_games))
     if body.pace_mode is not None:
         app_settings.set_value(session, "pace_mode", body.pace_mode)
     session.commit()

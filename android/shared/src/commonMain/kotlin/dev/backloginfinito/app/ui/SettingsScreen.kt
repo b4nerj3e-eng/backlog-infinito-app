@@ -212,7 +212,7 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
     ScreenTitle("Ajustes")
     Card("Ritmo de juego") {
-      Text("Horas al día que juegas. Se reparten a partes iguales entre los carriles.", color = Palette.textMuted, fontSize = 12.5.sp)
+      Text("Horas al día que juegas. Se reparten entre los juegos que llevas a la vez.", color = Palette.textMuted, fontSize = 12.5.sp)
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
           hours,
@@ -246,6 +246,21 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
             label = { Text("Mi ritmo real") },
           )
         }
+        Text("Juegos de los carriles que llevas a la vez:", color = Palette.textMuted, fontSize = 12.5.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          listOf(1 to "1", 2 to "2", 3 to "3", 0 to "Todos").forEach { (n, label) ->
+            androidx.compose.material3.FilterChip(
+              selected = st.parallelGames == n,
+              onClick = { app.run { settings.set(app.api.saveSettings(parallelGames = n)); app.changed() } },
+              label = { Text(label) },
+            )
+          }
+        }
+        Text(
+          "Empiezan los marcados «Jugando ahora»; el resto de carriles espera su turno y, al terminar uno, sigue el carril que lleva más tiempo esperando.",
+          color = Palette.textQuiet,
+          fontSize = 12.sp,
+        )
         Text(
           st.realHoursPerDay?.let {
             "Según tus sesiones de las últimas 4 semanas juegas ${fmtHours(it)} al día de media. Los días sin jugar cuentan, así que las fechas son realistas, pero no hay avisos ni retrasos."

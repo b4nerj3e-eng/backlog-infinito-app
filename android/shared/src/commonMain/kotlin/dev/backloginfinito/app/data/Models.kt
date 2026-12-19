@@ -76,6 +76,7 @@ data class LaneOut(
   val pending: Int = 0,
   @SerialName("remaining_hours") val remainingHours: Double = 0.0,
   @SerialName("empties_on") val emptiesOn: String? = null,
+  @SerialName("waiting_until") val waitingUntil: String? = null,
   val current: GameCard? = null,
   val items: List<GameCard> = emptyList(),
 )
@@ -84,6 +85,7 @@ data class LaneOut(
 data class LanesOut(
   val today: String,
   @SerialName("hours_per_day") val hoursPerDay: Double,
+  val parallel: Int = 0,
   val pending: Int,
   val done: Int,
   @SerialName("remaining_hours") val remainingHours: Double,
@@ -266,6 +268,7 @@ data class SettingsOut(
   @SerialName("hours_per_day") val hoursPerDay: Double,
   @SerialName("pace_mode") val paceMode: String = "fixed",
   @SerialName("real_hours_per_day") val realHoursPerDay: Double? = null,
+  @SerialName("parallel_games") val parallelGames: Int = 2,
 )
 
 @Serializable
@@ -313,6 +316,7 @@ data class FinishBody(
 data class SettingsBody(
   @SerialName("hours_per_day") val hoursPerDay: Double? = null,
   @SerialName("pace_mode") val paceMode: String? = null,
+  @SerialName("parallel_games") val parallelGames: Int? = null,
 )
 
 typealias ImportReport = JsonObject

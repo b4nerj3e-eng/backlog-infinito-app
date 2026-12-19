@@ -88,7 +88,10 @@ fun LanesScreen() {
       item {
         ScreenTitle(
           "Carriles",
-          subtitle = lanes?.let { "${fmtHours(it.hoursPerDay)} al día · ${it.lanes.size} carriles" },
+          subtitle = lanes?.let {
+            "${fmtHours(it.hoursPerDay)} al día · " +
+              (if (it.parallel in 1 until it.lanes.size) "${it.parallel} a la vez de ${it.lanes.size} carriles" else "${it.lanes.size} carriles")
+          },
           trailing = {
             LanesLayoutPicker(layout) {
               layout = it
@@ -267,7 +270,12 @@ private fun LaneCard(lane: LaneOut, onFinish: (GameCard) -> Unit, onReorder: (Li
         } else {
           Text(current.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
           Text(
-            listOfNotNull(current.platform, "${fmtHours(current.remainingHours)} restantes", "fin ${fmtDate(current.end)}")
+            listOfNotNull(
+              current.platform,
+              "${fmtHours(current.remainingHours)} restantes",
+              lane.waitingUntil?.let { "empieza ${fmtDate(it)}" },
+              "fin ${fmtDate(current.end)}",
+            )
               .joinToString(" · "),
             color = Color(0xFFB4BAC6),
             fontSize = 12.sp,
@@ -616,7 +624,13 @@ private fun LaneCompactRow(lane: LaneOut, onFinish: (GameCard) -> Unit) {
         modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
       )
       Text(
-        listOfNotNull(current?.end?.let { "fin ${fmtDate(it)}" }, "cola ${lane.pending}", fmtHours(lane.remainingHours)).joinToString(" · "),
+        listOfNotNull(
+            lane.waitingUntil?.let { "empieza ${fmtDate(it)}" },
+            current?.end?.let { "fin ${fmtDate(it)}" },
+            "cola ${lane.pending}",
+            fmtHours(lane.remainingHours),
+          )
+          .joinToString(" · "),
         color = Palette.textMuted,
         fontSize = 11.5.sp,
         maxLines = 1,

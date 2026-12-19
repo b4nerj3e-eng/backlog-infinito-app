@@ -112,3 +112,24 @@ def test_excel_reimport_replaces_queues(session):
     assert len(session.exec(select(LaneItem)).all()) == 5
     assert len(session.exec(select(Lane)).all()) == 2
     assert app_settings.hours_per_day(session) == 3
+
+
+def test_schedule_playing_fewer_games_than_lanes(session):
+    _import_ib(session)
+    import_carriles_excel(session, build_excel())
+    today = date(2026, 12, 12)
+    # Un juego a la vez: las 2 h/día van enteras al juego en curso y los carriles se turnan.
+    s = build_schedule(session, 2, today=today, parallel=1)
+    c1, c2 = s.lanes
+    assert c1.current.start == today and c1.current.end == date(2026, 12, 22)  # 19 h / 2 = 9,5 días
+    assert c2.current.start == date(2026, 12, 22)  # espera su turno
+    assert c2.current.end == date(2027, 1, 17)  # 9,5 + 53 / 2 = 36 días
+    assert c1.pending[1].start == date(2027, 1, 17)  # vuelve a C1, que lleva más esperando
+    # El marcado «Jugando ahora» va primero.
+    tactics = c2.current.game.id
+    s = build_schedule(session, 2, today=today, parallel=1, active_ids=[tactics])
+    c1, c2 = s.lanes
+    assert c2.current.start == today and c1.current.start == date(2027, 1, 8)  # 26,5 días, redondeado
+    # Dos a la vez con dos carriles: 1 h/día cada uno mientras ambos tengan juegos.
+    s = build_schedule(session, 2, today=today, parallel=2)
+    assert s.lanes[0].current.end == date(2026, 12, 31)

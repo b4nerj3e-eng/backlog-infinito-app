@@ -1,8 +1,10 @@
 """Cálculo de los carriles: qué se juega ahora, colas y fechas de fin.
 
-Regla (la misma que el Excel de carriles): cada carril avanza a
-horas_al_día / número_de_carriles. Cada juego de la cola empieza cuando acaba el
-anterior y dura sus horas restantes a esa velocidad, redondeado al día.
+Regla: juegas a la vez N juegos (ajuste «juegos a la vez», 2 por defecto) y las
+horas del día se reparten entre ellos. Empiezan los marcados «Jugando ahora» y, si
+quedan huecos, los carriles en orden. Cuando acabas uno, el hueco pasa al carril
+que lleva más tiempo esperando (los demás carriles hacen cola). Con N = número de
+carriles sale la regla del Excel: cada carril avanza a horas_al_día / carriles.
 """
 from __future__ import annotations
 
@@ -58,10 +60,16 @@ class Schedule:
     lanes: list[ScheduledLane]
     hours_per_day: float
     today: date
+    parallel: int = 0  # juegos a la vez; 0 = todos los carriles
+
+    @property
+    def slots(self) -> int:
+        n = len(self.lanes)
+        return max(min(self.parallel, n) if self.parallel > 0 else n, 1)
 
     @property
     def speed(self) -> float:
-        return self.hours_per_day / max(len(self.lanes), 1)
+        return self.hours_per_day / self.slots
 
     @property
     def pending_count(self) -> int:
@@ -98,18 +106,22 @@ def _round_days(days: float) -> int:
     return int(math.floor(days + 0.5))
 
 
-def build_schedule(session: Session, hours_per_day: float, today: Optional[date] = None) -> Schedule:
+def build_schedule(
+    session: Session,
+    hours_per_day: float,
+    today: Optional[date] = None,
+    parallel: int = 0,
+    active_ids: Optional[list[int]] = None,
+) -> Schedule:
     today = today or date.today()
     lanes = session.exec(select(Lane).order_by(Lane.position, Lane.code)).all()
-    schedule = Schedule(lanes=[], hours_per_day=hours_per_day, today=today)
-    speed = hours_per_day / max(len(lanes), 1)
+    schedule = Schedule(lanes=[], hours_per_day=hours_per_day, today=today, parallel=parallel)
 
     for lane in lanes:
         sl = ScheduledLane(lane=lane)
         items = session.exec(
             select(LaneItem).where(LaneItem.lane_id == lane.id).order_by(LaneItem.position, LaneItem.id)
         ).all()
-        elapsed = 0.0  # días desde hoy, sin redondear, como en el Excel
         pos = 0
         for item in items:
             game = session.get(Game, item.game_id)
@@ -126,13 +138,73 @@ def build_schedule(session: Session, hours_per_day: float, today: Optional[date]
             if not item.done:
                 pos += 1
                 si.position = pos
-                si.start = today + timedelta(days=_round_days(elapsed))
-                if si.remaining_hours is not None and speed > 0:
-                    elapsed += si.remaining_hours / speed
-                    si.end = today + timedelta(days=_round_days(elapsed))
             sl.items.append(si)
         schedule.lanes.append(sl)
+
+    _simulate(schedule, set(active_ids or []))
     return schedule
+
+
+def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
+    """Pone fechas de inicio y fin jugando `slots` juegos a la vez (días sin redondear, como en el Excel)."""
+    hpd = schedule.hours_per_day
+    if hpd <= 0:
+        return
+    today = schedule.today
+    slots = schedule.slots
+    queues = {i: list(sl.pending) for i, sl in enumerate(schedule.lanes)}
+    queues = {i: q for i, q in queues.items() if q}
+    last_turn = {i: -1.0 for i in queues}  # cuándo jugó el carril por última vez (-1 = nunca)
+    running: dict[int, float] = {}  # carril -> horas que le quedan al juego en curso
+    now = 0.0
+
+    def day(t: float) -> date:
+        return today + timedelta(days=_round_days(t))
+
+    def start(i: int) -> None:
+        # Arranca el siguiente juego del carril; los de duración desconocida no ocupan tiempo.
+        while queues.get(i):
+            si = queues[i][0]
+            si.start = day(now)
+            if si.remaining_hours is None:
+                queues[i].pop(0)
+                continue
+            running[i] = si.remaining_hours
+            return
+        queues.pop(i, None)
+
+    def fill() -> None:
+        while len(running) < slots:
+            waiting = [i for i in queues if i not in running]
+            if not waiting:
+                return
+            start(min(waiting, key=lambda i: (last_turn[i], i)))
+
+    # Primero los carriles cuyo juego en curso está marcado «Jugando ahora».
+    for i, q in list(queues.items()):
+        if q[0].game.id in active_ids:
+            start(i)
+    fill()
+
+    while running:
+        # Con «todos los carriles» cada uno va siempre a horas/carriles (regla del Excel);
+        # si juegas N a la vez, las horas se reparten entre los que estén en marcha.
+        speed = hpd / (slots if schedule.parallel <= 0 else len(running))
+        step = min(running.values()) / speed
+        now += step
+        finished = []
+        for i in running:
+            running[i] -= step * speed
+            if running[i] <= 1e-9:
+                finished.append(i)
+        for i in finished:
+            del running[i]
+            si = queues[i].pop(0)
+            si.end = day(now)
+            last_turn[i] = now
+            if not queues[i]:
+                queues.pop(i)
+        fill()
 
 
 def suggestions_for_lane(

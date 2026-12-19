@@ -5,7 +5,7 @@ from sqlmodel import Session
 
 from .models import AppSetting
 
-DEFAULTS = {"hours_per_day": "2"}
+DEFAULTS = {"hours_per_day": "2", "parallel_games": "2"}
 
 
 def get_value(session: Session, key: str) -> str:
@@ -26,3 +26,11 @@ def hours_per_day(session: Session) -> float:
         return float(get_value(session, "hours_per_day").replace(",", "."))
     except ValueError:
         return 2.0
+
+
+def parallel_games(session: Session) -> int:
+    """Juegos de los carriles que llevas a la vez (0 = todos los carriles)."""
+    try:
+        return max(int(get_value(session, "parallel_games")), 0)
+    except ValueError:
+        return 2
