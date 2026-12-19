@@ -198,7 +198,7 @@ private fun Summary(lanes: LanesOut, onSuggest: (String) -> Unit) {
   ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       Stat("Pendientes", lanes.pending.toString(), Modifier.weight(1f))
-      Stat("Horas restantes", "${fmtThousands(lanes.remainingHours)} h", Modifier.weight(1.1f))
+      Stat("Quedan", "${fmtThousands(lanes.remainingHours)} h", Modifier.weight(1.1f))
       Stat("Fin del backlog", fmtMonthYear(lanes.endWithFullLanes), Modifier.weight(1.2f))
     }
     lanes.nextToFinish?.let { next ->
@@ -321,28 +321,14 @@ private fun LaneCard(lane: LaneOut, onFinish: (GameCard) -> Unit, onReorder: (Li
         }
       }
     }
-    Row(
-      Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      TextButton(onClick = { expanded = !expanded }, modifier = Modifier.weight(1f)) {
-        Text(
-          "Cola: ${lane.pending} · ${fmtHours(lane.remainingHours)} · se vacía ${fmtMonthYear(lane.emptiesOn)}",
-          color = Palette.textMuted,
-          fontSize = 12.sp,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f, fill = false),
-        )
-        Icon(
-          if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-          contentDescription = null,
-          tint = Palette.textMuted,
-        )
-      }
-      if (current != null) {
+    // Botones en su fila y la cola debajo, a todo el ancho, para que nada se corte en el móvil.
+    if (current != null) {
+      Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         ActiveToggle(current)
-        Spacer(Modifier.width(6.dp))
         OutlinedButton(
           onClick = { onFinish(current) },
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -352,6 +338,24 @@ private fun LaneCard(lane: LaneOut, onFinish: (GameCard) -> Unit, onReorder: (Li
           Text("Terminado", fontSize = 13.sp, maxLines = 1, softWrap = false)
         }
       }
+    }
+    TextButton(
+      onClick = { expanded = !expanded },
+      modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
+    ) {
+      Text(
+        "Cola: ${lane.pending} · ${fmtHours(lane.remainingHours)} · se vacía ${fmtMonthYear(lane.emptiesOn)}",
+        color = Palette.textMuted,
+        fontSize = 12.sp,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      Icon(
+        if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+        contentDescription = null,
+        tint = Palette.textMuted,
+      )
     }
     if (expanded) {
       QueueList(queue, color, onReorder, onRemove = { item -> app.run { app.api.removeFromLane(item.itemId!!); app.changed() } })
@@ -624,11 +628,14 @@ private fun LaneCompactRow(lane: LaneOut, onFinish: (GameCard) -> Unit) {
         modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
       )
       Text(
+        // Corto para que quepa en una línea: «5 ene → 13 mar 2027 · cola 8».
         listOfNotNull(
-            lane.waitingUntil?.let { "empieza ${fmtDate(it)}" },
-            current?.end?.let { "fin ${fmtDate(it)}" },
+            when {
+              current?.end == null -> null
+              lane.waitingUntil != null -> "${fmtDayMonth(lane.waitingUntil)} → ${fmtDate(current.end)}"
+              else -> "fin ${fmtDate(current.end)}"
+            },
             "cola ${lane.pending}",
-            fmtHours(lane.remainingHours),
           )
           .joinToString(" · "),
         color = Palette.textMuted,

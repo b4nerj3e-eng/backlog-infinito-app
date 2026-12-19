@@ -60,6 +60,8 @@ fun shortMonth(month: Int): String = shortMonths[(month - 1).coerceIn(0, 11)]
 
 fun fmtDate(iso: String?): String = parseIso(iso)?.let { (y, m, d) -> "$d ${shortMonths[m - 1]} $y" } ?: "—"
 
+fun fmtDayMonth(iso: String?): String = parseIso(iso)?.let { (_, m, d) -> "$d ${shortMonths[m - 1]}" } ?: "—"
+
 fun fmtMonthYear(iso: String?): String = parseIso(iso)?.let { (y, m, _) -> "${shortMonths[m - 1]} $y" } ?: "—"
 
 /** Número con [decimals] decimales y coma decimal, al estilo español. */
