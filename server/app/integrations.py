@@ -1027,6 +1027,12 @@ def start_background_sync() -> bool:
     return True
 
 
+async def _sync_retro(session: Session) -> dict:
+    from .retro import sync_retro
+
+    return await sync_retro(session)
+
+
 async def _sync_romm(session: Session) -> dict:
     from .romm import sync_romm
 
@@ -1043,6 +1049,7 @@ async def sync_all(session: Session) -> dict:
         ("warframe", sync_warframe),
         ("hsr", sync_hsr),
         ("romm", _sync_romm),
+        ("retro", _sync_retro),
     ):
         try:
             results[name] = await fn(session)

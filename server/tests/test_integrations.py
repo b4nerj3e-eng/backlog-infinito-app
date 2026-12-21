@@ -222,3 +222,33 @@ def test_sync_romm(client, monkeypatch):
         assert g["romm_url"] == "https://ejemplo.es/romm/rom/42" and g["romm_platform"] == "PlayStation"
     finally:
         get_settings.cache_clear()
+
+
+def test_sync_retroachievements(client, monkeypatch):
+    from app import retro
+    from app.config import get_settings
+
+    gid = client.post("/api/games", json={"name": "Fire Emblem: Path of Radiance", "in_collection": True}).json()["id"]
+
+    async def fake():
+        return {
+            "games": [
+                {"GameID": 1234, "Title": "Fire Emblem: Path of Radiance", "ConsoleName": "GameCube",
+                 "LastPlayed": "2026-12-21 15:00:00", "NumPossibleAchievements": 60, "NumAchieved": 23},
+                {"GameID": 9, "Title": "Juego que no tengo", "NumPossibleAchievements": 10},
+            ],
+            "summary": {"LastGameID": 1234, "RichPresenceMsg": "Capítulo 12"},
+        }
+
+    monkeypatch.setitem(retro._fetch, "retro", fake)
+    monkeypatch.setenv("RA_USER", "yo")
+    monkeypatch.setenv("RA_API_KEY", "x")
+    get_settings.cache_clear()
+    try:
+        out = client.post("/api/integrations/sync", params={"wait": True}).json()
+        assert out["results"]["retro"]["linked"] == 1 and out["results"]["retro"]["missing"] == ["Juego que no tengo"]
+        r = client.get(f"/api/games/{gid}").json()["retro"]
+        assert (r["achieved"], r["total"], r["percent"], r["presence"]) == (23, 60, 38, "Capítulo 12")
+        assert retro.retro_line(r) == "Logros 23/60 · jugado el 21/12 · Capítulo 12"
+    finally:
+        get_settings.cache_clear()

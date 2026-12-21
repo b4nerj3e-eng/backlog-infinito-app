@@ -170,6 +170,7 @@ data class GameDetail(
   val id: Int,
   @SerialName("romm_url") val rommUrl: String? = null,
   @SerialName("romm_platform") val rommPlatform: String? = null,
+  val retro: RetroInfo? = null,
   @SerialName("igdb_id") val igdbId: Int? = null,
   val name: String,
   @SerialName("release_date") val releaseDate: String? = null,
@@ -736,4 +737,17 @@ data class AlertOut(
   val title: String,
   val text: String,
   val since: String? = null,
+)
+
+
+@Serializable
+data class RetroInfo(
+  val title: String? = null,
+  val console: String? = null,
+  val achieved: Int = 0,
+  val total: Int = 0,
+  val percent: Int? = null,
+  @SerialName("last_played") val lastPlayed: String? = null,
+  val presence: String? = null,
+  val url: String? = null,
 )

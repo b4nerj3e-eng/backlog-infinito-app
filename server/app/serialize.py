@@ -90,6 +90,7 @@ def game_detail(session: Session, game: Game) -> dict:
         {
             "summary": game.summary,
             "romm_url": _romm_url(game.romm_id),
+            "retro": _retro(session, game.id),
             "romm_platform": game.romm_platform if game.romm_id else None,
             "storyline": game.storyline,
             "background_url": game.hero_url or game.background_url,
@@ -126,6 +127,12 @@ def game_detail(session: Session, game: Game) -> dict:
         }
     )
     return card
+
+
+def _retro(session, game_id):
+    from .retro import retro_for
+
+    return retro_for(session, game_id)
 
 
 def _romm_url(rom_id):

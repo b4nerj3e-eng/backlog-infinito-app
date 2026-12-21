@@ -31,6 +31,8 @@ class Settings:
     romm_public_url: str = ""
     romm_user: str = ""
     romm_password: str = ""
+    ra_user: str = ""
+    ra_api_key: str = ""
 
 
 @lru_cache
@@ -58,4 +60,6 @@ def get_settings() -> Settings:
         romm_public_url=os.environ.get("ROMM_PUBLIC_URL", "").strip().rstrip("/"),
         romm_user=os.environ.get("ROMM_USER", "").strip(),
         romm_password=os.environ.get("ROMM_PASSWORD", ""),
+        ra_user=os.environ.get("RA_USER", "").strip(),
+        ra_api_key=os.environ.get("RA_API_KEY", "").strip(),
     )

@@ -448,7 +448,7 @@ private fun Card(title: String, content: @Composable () -> Unit) {
   }
 }
 
-private val integrationNames = listOf("ff14" to "FF14", "gw2" to "Guild Wars 2", "wow" to "WoW Forever", "wow_retail" to "WoW", "warframe" to "Warframe", "hsr" to "Star Rail", "romm" to "RoMM")
+private val integrationNames = listOf("ff14" to "FF14", "gw2" to "Guild Wars 2", "wow" to "WoW Forever", "wow_retail" to "WoW", "warframe" to "Warframe", "hsr" to "Star Rail", "romm" to "RoMM", "retro" to "RetroAchievements")
 
 /** Una línea por API: "FF14: 3 actualizados", "GW2: sin configurar"... */
 fun integrationSummary(out: IntegrationsOut): List<String> =

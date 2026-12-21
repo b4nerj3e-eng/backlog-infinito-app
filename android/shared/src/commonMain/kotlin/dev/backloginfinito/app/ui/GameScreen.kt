@@ -377,6 +377,33 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
 
       game.deal?.let { deal -> DealCard(deal) }
 
+      game.retro?.let { r ->
+        // RetroAchievements: lo que registra el emulador al jugar (logros, última vez, qué haces ahora)
+        Column(
+          Modifier.padding(horizontal = 20.dp)
+            .fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .background(Palette.surface)
+            .clickable(enabled = r.url != null) { r.url?.let { uriHandler.openUri(it) } }
+            .padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text("RetroAchievements" + (r.console?.let { " · $it" } ?: ""), style = MaterialTheme.typography.titleSmall)
+          if (r.total > 0) {
+            Text("${r.achieved} de ${r.total} logros" + (r.percent?.let { " ($it %)" } ?: ""), fontSize = 13.5.sp)
+            androidx.compose.material3.LinearProgressIndicator(
+              progress = { r.achieved.toFloat() / r.total },
+              color = Palette.accent,
+              trackColor = Palette.surfaceHigh,
+              drawStopIndicator = {},
+              modifier = Modifier.fillMaxWidth().height(5.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)),
+            )
+          }
+          r.lastPlayed?.let { Text("Última vez: ${fmtDate(it.take(10))}", color = Palette.textMuted, fontSize = 12.5.sp) }
+          r.presence?.let { Text("Ahora: $it", color = Palette.textMuted, fontSize = 12.5.sp) }
+        }
+      }
+
       if (game.entry != null && game.inCollection) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Text("Sesiones", style = MaterialTheme.typography.titleSmall)

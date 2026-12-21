@@ -150,6 +150,11 @@ def _backlog_rows(session: Session, today: date) -> list[dict]:
             parts.append(f"acabas hacia el {end.day}/{end.month}")
         if played:
             parts.insert(0, f"Hoy llevas {_fmt_h(played)}")
+        from .retro import retro_for, retro_line
+
+        retro = retro_for(session, gid)
+        if retro and retro_line(retro):
+            parts.append(retro_line(retro))
         target = min(share, left) if left else share
         rows.append(
             {
