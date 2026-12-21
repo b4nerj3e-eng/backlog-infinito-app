@@ -38,7 +38,7 @@ fun <T> rememberLoad(vararg keys: Any?, loader: suspend () -> T): Loaded<T> {
       state.value = loader()
     } catch (e: Exception) {
       if (e is kotlinx.coroutines.CancellationException) throw e
-      error.value = e.message ?: "No se pudo conectar con el servidor."
+      error.value = dev.backloginfinito.app.data.friendlyError(e)
     }
   }
   return remember(state, error) { Loaded(state, error) { tick++ } }

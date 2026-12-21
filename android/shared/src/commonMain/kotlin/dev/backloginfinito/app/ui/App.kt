@@ -112,8 +112,10 @@ class AppState(
     scope.launch {
       try {
         block()
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
       } catch (e: Exception) {
-        toast(e.message ?: "No se pudo conectar con el servidor.")
+        toast(dev.backloginfinito.app.data.friendlyError(e))
       }
     }
   }

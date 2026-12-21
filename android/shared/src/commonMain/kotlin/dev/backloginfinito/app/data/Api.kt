@@ -33,6 +33,23 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class ApiException(message: String) : Exception(message)
 
+/**
+ * Texto claro para un fallo de conexión: distingue si el servidor contestó con error, si tardó
+ * demasiado o si no se pudo llegar (red del móvil, DNS, Caddy o el servidor apagado).
+ */
+fun friendlyError(e: Throwable): String {
+  if (e is ApiException) return e.message ?: "Error del servidor."
+  val kind = e::class.simpleName.orEmpty()
+  val msg = e.message.orEmpty()
+  return when {
+    "Timeout" in kind || "timeout" in msg.lowercase() -> "El servidor tarda demasiado en responder. Vuelve a intentarlo."
+    "UnknownHost" in kind || "Unresolved" in kind -> "No encuentro el servidor: revisa la conexión a internet."
+    "Connect" in kind || "Socket" in kind || "IOException" in kind || "EOF" in kind ->
+      "No llego al servidor (sin red o el servidor no responde). Vuelve a intentarlo."
+    else -> msg.ifBlank { "No se pudo conectar con el servidor." } + if (kind.isNotBlank()) " ($kind)" else ""
+  }
+}
+
 /** Cliente de la API del servidor de Backlog Infinito. */
 class Api(baseUrl: String, private val token: String) {
 
@@ -51,6 +68,18 @@ class Api(baseUrl: String, private val token: String) {
         requestTimeoutMillis = 60_000
         connectTimeoutMillis = 15_000
       }
+      // Los cortes breves (el móvil cambia de wifi a datos, el servidor se reinicia) se reintentan
+      // solos, solo en lecturas (GET), para no repetir un cambio dos veces.
+      install(io.ktor.client.plugins.HttpRequestRetry) {
+        maxRetries = 2
+        retryIf { request, response ->
+          request.method == io.ktor.http.HttpMethod.Get && response.status.value in listOf(502, 503, 504)
+        }
+        retryOnExceptionIf { request, cause ->
+          request.method == io.ktor.http.HttpMethod.Get && cause !is kotlinx.coroutines.CancellationException
+        }
+        exponentialDelay()
+      }
       expectSuccess = false
       defaultRequest { header(HttpHeaders.Authorization, "Bearer $token") }
     }
@@ -68,6 +97,7 @@ class Api(baseUrl: String, private val token: String) {
       throw ApiException(
         when (resp.status.value) {
           401 -> "Token no válido."
+          502, 503, 504 -> "El servidor no responde ahora mismo (¿se está reiniciando o actualizando?)."
           else -> detail ?: "Error ${resp.status.value} del servidor."
         }
       )
