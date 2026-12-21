@@ -105,6 +105,7 @@ def plan_out(session: Session, tracker: Tracker) -> Optional[dict]:
                     "name": item.name,
                     "section": item.section,
                     "level": item.level,
+                    "fun": item.fun,
                     "target": t.target if t.target is not None else ph.target,
                     "order": t.order,
                     "done": _target_done(t, item, ph),

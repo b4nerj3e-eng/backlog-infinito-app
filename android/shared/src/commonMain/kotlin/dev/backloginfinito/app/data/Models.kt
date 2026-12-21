@@ -425,6 +425,8 @@ data class TrackerItem(
   val level: Int? = null,
   val target: Int? = null,
   val position: Int = 0,
+  /** Diversión del 1 al 10. */
+  val `fun`: Int? = null,
   /** Con nivel máximo (FF14): meta de la fase en curso, o cerrada (al máximo / cerrada en 90). */
   val goal: Int? = null,
   @SerialName("goal_label") val goalLabel: String? = null,
@@ -463,6 +465,7 @@ data class PlanTargetOut(
   val name: String,
   val section: String? = null,
   val level: Int? = null,
+  val `fun`: Int? = null,
   val target: Int? = null,
   val order: Int? = null,
   val done: Boolean = false,

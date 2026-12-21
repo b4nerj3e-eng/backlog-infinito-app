@@ -34,3 +34,21 @@ def test_fases_hasta_el_maximo_y_subida_de_expansion(client):
         goals = item_goals(s, t, [pld, sam, war])
         assert goals[war.id]["closed"] and goals[war.id]["closed_label"] == "Cerrada en 100"
         assert goals[pld.id]["goal"] == 90
+
+
+def test_fun_moves_out_of_note(session):
+    from app.models import Game, Tracker, TrackerItem
+    from app.relleno import item_out, migrate_fun_notes
+
+    g = Game(name="Final Fantasy XIV")
+    session.add(g)
+    session.flush()
+    t = Tracker(game_id=g.id, title="FF14", kind="levels")
+    session.add(t)
+    session.flush()
+    it = TrackerItem(tracker_id=t.id, name="Monk", note="Diversión 9/10")
+    session.add(it)
+    session.commit()
+    assert migrate_fun_notes(session) == 1
+    session.refresh(it)
+    assert it.fun == 9 and it.note is None and item_out(it)["fun"] == 9

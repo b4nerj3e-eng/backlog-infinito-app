@@ -758,6 +758,7 @@ private fun ItemEditDialog(
   var status by remember { mutableStateOf(item.status) }
   var level by remember { mutableStateOf(item.level?.toString().orEmpty()) }
   var target by remember { mutableStateOf(item.target?.toString().orEmpty()) }
+  var funScore by remember { mutableStateOf(item.`fun` ?: 0) }
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text("Editar") },
@@ -770,6 +771,23 @@ private fun ItemEditDialog(
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(level, { level = it.filter(Char::isDigit) }, label = { Text("Nivel") }, singleLine = true, modifier = Modifier.weight(1f))
             OutlinedTextField(target, { target = it.filter(Char::isDigit) }, label = { Text("Meta") }, singleLine = true, modifier = Modifier.weight(1f))
+          }
+        }
+        if (levels) {
+          Text("Diversión", color = Palette.textMuted, fontSize = 12.5.sp)
+          Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            (1..10).forEach { n ->
+              val c = funColor(n)
+              Box(
+                Modifier.size(30.dp)
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(if (funScore == n) c else c.copy(alpha = 0.18f))
+                  .clickable { funScore = if (funScore == n) 0 else n },
+                contentAlignment = Alignment.Center,
+              ) {
+                Text("$n", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (funScore == n) Color(0xFF15171C) else c)
+              }
+            }
           }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -792,6 +810,7 @@ private fun ItemEditDialog(
               level.toIntOrNull()?.let { put("level", it) }
               val tgt = target.toIntOrNull()
               if (tgt != null) put("target", tgt) else put("clear_target", true)
+              put("fun", funScore)
             }
           }
         )
@@ -872,6 +891,27 @@ private fun RoleHeader(role: RoleStyle) {
 
 private val funRegex = Regex("""(?i)diversi[oó]n\s*(\d+)""")
 
+/** Color de la diversión como en el Excel: rojo (1) → amarillo (5-6) → verde (10). */
+fun funColor(score: Int): Color {
+  val t = ((score.coerceIn(1, 10) - 1) / 9f)
+  val red = Color(0xFFE5675F)
+  val yellow = Color(0xFFF2C14E)
+  val green = Color(0xFF5CC97B)
+  return if (t < 0.5f) androidx.compose.ui.graphics.lerp(red, yellow, t * 2) else androidx.compose.ui.graphics.lerp(yellow, green, (t - 0.5f) * 2)
+}
+
+@Composable
+fun FunChip(score: Int) {
+  val c = funColor(score)
+  Text(
+    "♥ $score",
+    color = c,
+    fontSize = 11.5.sp,
+    fontWeight = FontWeight.Bold,
+    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 1.dp),
+  )
+}
+
 @Composable
 private fun LevelCard(item: TrackerItem, color: Color, onLevel: (Int) -> Unit, onEdit: () -> Unit) {
   val level = item.level ?: 0
@@ -879,8 +919,8 @@ private fun LevelCard(item: TrackerItem, color: Color, onLevel: (Int) -> Unit, o
   val capped = item.closed != null
   val target = if (capped) item.goal else item.target
   val reached = if (capped) item.closed == true else target != null && level >= target
-  val fun_ = item.note?.let { funRegex.find(it)?.groupValues?.get(1) }
-  val subtitle = item.note?.takeIf { fun_ == null }
+  val fun_ = item.`fun` ?: item.note?.let { funRegex.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+  val subtitle = item.note?.takeIf { item.`fun` != null || funRegex.find(it) == null }
   Row(
     Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
       .fillMaxWidth()
@@ -896,7 +936,7 @@ private fun LevelCard(item: TrackerItem, color: Color, onLevel: (Int) -> Unit, o
         Text(item.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (fun_ != null) {
           Spacer(Modifier.width(8.dp))
-          Text("♥ $fun_", color = Color(0xFFF28DB2), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          FunChip(fun_)
         }
         if (reached) {
           Spacer(Modifier.width(8.dp))
@@ -1156,6 +1196,10 @@ private fun PlanTargetRow(tg: PlanTargetOut, highlight: Boolean, onToggle: () ->
       color = if (tg.done) Palette.textQuiet else Palette.text,
       modifier = Modifier.weight(1f),
     )
+    tg.`fun`?.let {
+      FunChip(it)
+      Spacer(Modifier.width(8.dp))
+    }
     Text("${tg.level ?: 0} → ${tg.target ?: "?"}", fontSize = 13.sp, color = if (tg.done) Palette.good else Palette.accent)
     Spacer(Modifier.width(8.dp))
     Icon(

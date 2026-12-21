@@ -235,6 +235,8 @@ class TrackerItem(SQLModel, table=True):
     target: Optional[int] = None  # nivel meta
     # Cerrada al llegar al máximo de su momento (p. ej. 90): no se retoma al subir el máximo
     capped_at: Optional[int] = None
+    # Diversión del 1 al 10 (como en el Excel), con color de rojo a verde
+    fun: Optional[int] = None
     updated_at: datetime = Field(default_factory=utcnow)
 
 

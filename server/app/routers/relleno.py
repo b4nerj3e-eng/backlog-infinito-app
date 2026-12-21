@@ -299,6 +299,7 @@ class ItemPatch(BaseModel):
     target: Optional[int] = None
     add_levels: Optional[int] = None
     clear_target: bool = False
+    fun: Optional[int] = Field(default=None, ge=0, le=10)  # 0 = sin valorar
 
 
 @router.patch("/tracker-items/{item_id}")
@@ -322,6 +323,8 @@ def patch_item(item_id: int, body: ItemPatch, session: Session = Depends(get_ses
         item.target = None
     if body.add_levels:
         item.level = (item.level or 0) + body.add_levels
+    if "fun" in data:
+        item.fun = data["fun"] or None
     item.updated_at = utcnow()
     session.add(item)
     session.flush()

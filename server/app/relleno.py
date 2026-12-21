@@ -91,7 +91,27 @@ def item_out(item: TrackerItem, goals: Optional[dict] = None) -> dict:
         "level": item.level,
         "target": item.target,
         "position": item.position,
+        "fun": item.fun,
     }
+
+
+def migrate_fun_notes(session) -> int:
+    """Antes la diversión iba en la nota («Diversión 7/10»): pasa al campo propio."""
+    import re
+
+    n = 0
+    for item in session.exec(select(TrackerItem).where(TrackerItem.note.is_not(None))).all():
+        m = re.search(r"(?i)diversi[oó]n\s*(\d+)(?:\s*/\s*10)?", item.note or "")
+        if not m:
+            continue
+        if item.fun is None:
+            item.fun = max(1, min(int(m.group(1)), 10))
+        item.note = (item.note[: m.start()] + item.note[m.end() :]).strip(" ·,-") or None
+        session.add(item)
+        n += 1
+    if n:
+        session.commit()
+    return n
 
 
 def tracker_items(session: Session, tracker_id: int) -> list[TrackerItem]:

@@ -278,7 +278,7 @@ def _import_ff14(session: Session, ws, report: ObjetivosReport) -> None:
                 position=pos,
                 section=role,
                 name=name,
-                note=f"Diversión {fun}/10" if fun.isdigit() else None,
+                fun=int(fun) if fun.isdigit() else None,
                 level=_int(texts[cols["level"]]),
                 target=target,
             )

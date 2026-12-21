@@ -78,6 +78,9 @@ def init_db() -> None:
         from .levelcap import init_ff14_cap
 
         init_ff14_cap(session)
+        from .relleno import migrate_fun_notes
+
+        migrate_fun_notes(session)
         from .subgenre_guess import prune_subgenres
 
         prune_subgenres(session)
