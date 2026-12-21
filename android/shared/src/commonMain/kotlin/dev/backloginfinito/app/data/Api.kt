@@ -67,6 +67,8 @@ class Api(baseUrl: String, private val token: String) {
       install(HttpTimeout) {
         requestTimeoutMillis = 60_000
         connectTimeoutMillis = 15_000
+        // Sin esto, en el móvil el tiempo de espera de lectura es de 10 s y salta «Socket timeout»
+        socketTimeoutMillis = 60_000
       }
       // Los cortes breves (el móvil cambia de wifi a datos, el servidor se reinicia) se reintentan
       // solos, solo en lecturas (GET), para no repetir un cambio dos veces.

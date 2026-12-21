@@ -865,10 +865,12 @@ def start_background_sync() -> bool:
     if status.get("running"):
         return False
 
-    async def run():
+    def run_blocking():
+        # En un hilo aparte con su propio bucle: así el resto de la API sigue respondiendo
+        # mientras se procesan Steam/PSN y los MMO (antes el móvil se quedaba esperando).
         from .db import get_engine
 
-        try:
+        async def both():
             # El botón de sincronizar de Relleno también mira Steam y PSN (horas nuevas → sesión propuesta).
             try:
                 from . import stores
@@ -879,6 +881,12 @@ def start_background_sync() -> bool:
                 log.exception("Fallo revisando Steam/PSN")
             with Session(get_engine()) as session:
                 await sync_all(session)
+
+        asyncio.run(both())
+
+    async def run():
+        try:
+            await asyncio.to_thread(run_blocking)
         finally:
             status["running"] = False
 

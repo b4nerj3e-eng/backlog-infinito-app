@@ -84,6 +84,25 @@ async def enrich_in_background(game_ids: Optional[list[int]] = None, force: bool
                 log.info("Metadatos: %s juegos revisados, %s con fallos", status["done"], status["failed"])
 
 
+def _sync_stores_and_mmos() -> None:
+    """En un hilo con su propio bucle, para no bloquear la API mientras dura."""
+    from .. import integrations, stores
+
+    async def run():
+        try:
+            with Session(get_engine()) as session:
+                await stores.sync_all(session)
+        except Exception:  # pragma: no cover
+            log.exception("Fallo revisando Steam/PSN")
+        try:
+            with Session(get_engine()) as session:
+                await integrations.sync_all(session)
+        except Exception:  # pragma: no cover
+            log.exception("Fallo sincronizando MMOs")
+
+    asyncio.run(run())
+
+
 async def auto_refresh_loop(first_delay: float = 20) -> None:
     """Al arrancar y después cada pocas horas, rellena lo que falte."""
     await asyncio.sleep(first_delay)
@@ -93,22 +112,13 @@ async def auto_refresh_loop(first_delay: float = 20) -> None:
         except Exception:  # pragma: no cover
             log.exception("Fallo en el refresco automático")
         try:
-            from .. import stores
-
             with Session(get_engine()) as session:
                 from .. import app_settings
                 from ..models import utcnow
 
                 app_settings.set_value(session, "auto_sync_at", utcnow().isoformat())
                 session.commit()
-                await stores.sync_all(session)
+            await asyncio.to_thread(_sync_stores_and_mmos)
         except Exception:  # pragma: no cover
-            log.exception("Fallo revisando Steam")
-        try:
-            from .. import integrations
-
-            with Session(get_engine()) as session:
-                await integrations.sync_all(session)
-        except Exception:  # pragma: no cover
-            log.exception("Fallo sincronizando MMOs")
+            log.exception("Fallo sincronizando Steam/PSN o MMOs")
         await asyncio.sleep(AUTO_INTERVAL_SECONDS)
