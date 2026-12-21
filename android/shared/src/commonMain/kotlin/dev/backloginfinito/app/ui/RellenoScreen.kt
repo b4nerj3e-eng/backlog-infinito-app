@@ -1216,7 +1216,7 @@ private fun TodayPanel(rows: List<dev.backloginfinito.app.data.TodayRow>, onOpen
             fontSize = 13.sp,
             textDecoration = if (r.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
           )
-          r.detail?.let { Text(it, color = Palette.textMuted, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+          r.detail?.let { Text(it, color = Palette.textMuted, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
         if (r.gameId != null) {
           androidx.compose.material3.IconButton(onClick = { logFor = r }, modifier = Modifier.size(36.dp)) {

@@ -460,7 +460,34 @@ def _integrations_out(session: Session) -> dict:
         "last_sync": integrations.status["last_sync"],
         "running": bool(integrations.status.get("running")),
         "results": integrations.status["results"],
+        "stores_sync": _stores_sync(session),
     }
+
+
+def _stores_sync(session: Session) -> dict:
+    """Cuándo se miraron Steam/PSN por última vez y cuándo toca la próxima revisión automática (en minutos)."""
+    from datetime import datetime
+
+    from .. import app_settings
+    from ..metadata.jobs import AUTO_INTERVAL_SECONDS
+    from ..models import utcnow
+
+    now = utcnow()
+
+    def parse(key):
+        try:
+            v = datetime.fromisoformat(app_settings.get_value(session, key))
+            return v if v.tzinfo else v.replace(tzinfo=now.tzinfo)
+        except (ValueError, TypeError):
+            return None
+
+    last, auto = parse("stores_last_sync"), parse("auto_sync_at")
+    out = {"ago_minutes": None, "next_in_minutes": None, "every_hours": AUTO_INTERVAL_SECONDS // 3600}
+    if last:
+        out["ago_minutes"] = max(int((now - last).total_seconds() // 60), 0)
+    if auto:
+        out["next_in_minutes"] = max(int((AUTO_INTERVAL_SECONDS - (now - auto).total_seconds()) // 60), 0)
+    return out
 
 
 class IntegrationsBody(BaseModel):

@@ -490,6 +490,19 @@ private fun OnlineGamesCard() {
         color = Palette.textMuted,
         fontSize = 12.5.sp,
       )
+      d.storesSync?.let { st ->
+        fun span(m: Int) = if (m < 60) "$m min" else "${m / 60} h" + (if (m % 60 >= 5) " ${m % 60} min" else "")
+        Text(
+          listOfNotNull(
+              "Steam y PSN se revisan cada ${st.everyHours} h",
+              st.agoMinutes?.let { "última vez hace ${span(it)}" },
+              st.nextInMinutes?.let { "próxima dentro de ${span(it)}" },
+            )
+            .joinToString(" · ") + ". El botón de sincronizar de Relleno las revisa al momento.",
+          color = Palette.textMuted,
+          fontSize = 12.5.sp,
+        )
+      }
     }
     OutlinedTextField(ff14, { ff14 = it }, label = { Text("FF14: ID o URL de Lodestone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Text(

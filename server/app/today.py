@@ -60,12 +60,16 @@ def set_active(session: Session, game_id: int, active: bool) -> list[int]:
 # ---------------------------------------------------------------- Hecho hoy
 
 
-def _done_today(session: Session, today: date) -> set[str]:
+def _done_data(session: Session, today: date) -> dict:
     try:
         data = json.loads(app_settings.get_value(session, DONE_KEY) or "{}")
     except ValueError:
-        return set()
-    return set(data.get("keys", [])) if data.get("date") == today.isoformat() else set()
+        return {}
+    return data if data.get("date") == today.isoformat() else {}
+
+
+def _done_today(session: Session, today: date) -> set[str]:
+    return set(_done_data(session, today).get("keys", []))
 
 
 def set_done(session: Session, key: str, done: bool, today: Optional[date] = None) -> bool:
@@ -75,9 +79,21 @@ def set_done(session: Session, key: str, done: bool, today: Optional[date] = Non
 
         return mark_week_goal(session, int(key[5:]), done)
     today = today or date.today()
-    keys = _done_today(session, today)
+    data = _done_data(session, today)
+    keys = set(data.get("keys", []))
+    goals = dict(data.get("goals", {}))
+    # Se guarda el objetivo tal como estaba al marcarlo: si luego subes más niveles
+    # (p. ej. FF14 del 81 al 83), sigue saliendo «81 → 82» como hecho y no el siguiente.
+    if done and key not in keys:
+        row = next((r for r in today_panel(session, today) if r["key"] == key), None)
+        if row and row.get("goal"):
+            goals[key] = row["goal"]
+    if not done:
+        goals.pop(key, None)
     (keys.add if done else keys.discard)(key)
-    app_settings.set_value(session, DONE_KEY, json.dumps({"date": today.isoformat(), "keys": sorted(keys)}))
+    app_settings.set_value(
+        session, DONE_KEY, json.dumps({"date": today.isoformat(), "keys": sorted(keys), "goals": goals})
+    )
     return False
 
 
@@ -93,28 +109,48 @@ def _fmt_h(h: float) -> str:
 
 
 def _backlog_rows(session: Session, today: date) -> list[dict]:
-    from .sessions import effective_hours_per_day
+    from .models import Lane, PlaySession
 
-    hpd = effective_hours_per_day(session, today) or 2.0
-    rows = []
+    # Objetivo del día: tus horas/día (las de Ajustes, no el ritmo real, que cuenta los días
+    # sin jugar) repartidas entre los juegos que llevas ahora. La fecha de fin, la de Carriles.
+    ids = []
     for gid in active_games(session):
         game = session.get(Game, gid)
-        if not game:
-            continue
         entry = session.exec(select(Entry).where(Entry.game_id == gid)).first()
-        if entry and entry.status in (Status.terminado, Status.completado, Status.abandonado):
-            continue
+        if game and not (entry and entry.status in (Status.terminado, Status.completado, Status.abandonado)):
+            ids.append((gid, game, entry))
+    if not ids:
+        return []
+    share = app_settings.hours_per_day(session) / len(ids)
+    ends = {}
+    try:
+        from .routers.lanes import _schedule
+
+        for sl in _schedule(session, today).lanes:
+            for si in sl.pending:
+                ends[si.game.id] = si.end
+    except Exception:  # pragma: no cover
+        pass
+    rows = []
+    for gid, game, entry in ids:
         left = remaining_hours(game, entry)
         lane_item = session.exec(select(LaneItem).where(LaneItem.game_id == gid, LaneItem.done == False)).first()  # noqa: E712
-        lane = None
-        if lane_item:
-            from .models import Lane
-
-            lane = session.get(Lane, lane_item.lane_id).code
-        detail = None
+        lane = session.get(Lane, lane_item.lane_id).code if lane_item else None
+        played = sum(
+            r.minutes
+            for r in session.exec(
+                select(PlaySession).where(PlaySession.game_id == gid, PlaySession.day == today, PlaySession.confirmed == True)  # noqa: E712
+            ).all()
+        ) / 60
+        parts = []
         if left:
-            end = today + timedelta(days=max(0, round(left / hpd)))
-            detail = f"Te quedan {_fmt_h(left)} · a {_fmt_h(hpd)} al día acabas hacia el {end.day}/{end.month}"
+            parts.append(f"Te quedan {_fmt_h(left)}")
+        end = ends.get(gid)
+        if end:
+            parts.append(f"acabas hacia el {end.day}/{end.month}")
+        if played:
+            parts.insert(0, f"Hoy llevas {_fmt_h(played)}")
+        target = min(share, left) if left else share
         rows.append(
             {
                 "key": f"game:{gid}",
@@ -124,8 +160,9 @@ def _backlog_rows(session: Session, today: date) -> list[dict]:
                 "tracker_id": None,
                 "cover_url": game.custom_cover_url or game.grid_url or game.cover_url,
                 "badge": lane,
-                "goal": f"Juega {_fmt_h(min(hpd, left) if left else hpd)}",
-                "detail": detail,
+                "goal": f"Juega {_fmt_h(target)}",
+                "detail": " · ".join(parts) or None,
+                "played_today": played >= target - 1e-6,
             }
         )
     return rows
@@ -226,7 +263,9 @@ def today_panel(session: Session, today: Optional[date] = None) -> list[dict]:
                 "detail": detail,
             }
         )
-    done = _done_today(session, today)
+    done_data = _done_data(session, today)
+    done = set(done_data.get("keys", []))
+    done_goals = done_data.get("goals", {})
     from .relleno import week_done_ids
 
     week_done = week_done_ids(session)
@@ -234,5 +273,7 @@ def today_panel(session: Session, today: Optional[date] = None) -> list[dict]:
         if r["key"].startswith("week:"):
             r["done"] = int(r["key"][5:]) in week_done
         else:
-            r["done"] = r["key"] in done
+            r["done"] = r["key"] in done or bool(r.pop("played_today", False))
+            if r["done"] and done_goals.get(r["key"]):
+                r["goal"] = done_goals[r["key"]]
     return rows

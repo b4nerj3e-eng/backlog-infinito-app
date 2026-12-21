@@ -195,6 +195,11 @@ async def sync_all(session: Session) -> int:
     """Steam (compras nuevas + horas) y PlayStation (horas). Devuelve las compras nuevas de Steam."""
     new = await sync_steam(session)
     await sync_psn(session)
+    from . import app_settings
+    from .models import utcnow
+
+    app_settings.set_value(session, "stores_last_sync", utcnow().isoformat())
+    session.commit()
     return new
 
 

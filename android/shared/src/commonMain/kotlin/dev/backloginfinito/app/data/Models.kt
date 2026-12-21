@@ -612,6 +612,14 @@ data class IntegrationsOut(
   @SerialName("last_sync") val lastSync: String? = null,
   val running: Boolean = false,
   val results: Map<String, JsonObject> = emptyMap(),
+  @SerialName("stores_sync") val storesSync: StoresSync? = null,
+)
+
+@Serializable
+data class StoresSync(
+  @SerialName("ago_minutes") val agoMinutes: Int? = null,
+  @SerialName("next_in_minutes") val nextInMinutes: Int? = null,
+  @SerialName("every_hours") val everyHours: Int = 6,
 )
 
 @Serializable

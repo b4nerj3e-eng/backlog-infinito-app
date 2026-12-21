@@ -96,6 +96,11 @@ async def auto_refresh_loop(first_delay: float = 20) -> None:
             from .. import stores
 
             with Session(get_engine()) as session:
+                from .. import app_settings
+                from ..models import utcnow
+
+                app_settings.set_value(session, "auto_sync_at", utcnow().isoformat())
+                session.commit()
                 await stores.sync_all(session)
         except Exception:  # pragma: no cover
             log.exception("Fallo revisando Steam")

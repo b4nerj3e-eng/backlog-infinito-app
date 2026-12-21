@@ -848,3 +848,21 @@ def test_finishing_active_game_marks_the_next_as_playing(client):
     data = client.post(f"/api/lanes/items/{outlaws['item_id']}/done", json={}).json()
     playing = [l["current"]["name"] for l in data["lanes"] if l["current"] and l["current"]["active"]]
     assert playing == ["Tactics Ogre: Reborn"]
+
+
+def test_today_goal_uses_set_hours_and_keeps_marked_goal(client, session):
+    from app import app_settings, today as today_mod
+
+    _load(client)
+    gid = client.get("/api/lanes").json()["lanes"][0]["current"]["id"]
+    client.put(f"/api/lanes/active/{gid}", json={"active": True})
+    # Ritmo real bajísimo: el objetivo del día sigue siendo tus 2 h, no 15 min.
+    client.put("/api/settings", json={"pace_mode": "real"})
+    row = client.get("/api/relleno").json()["today"][0]
+    assert row["goal"] == "Juega 2 h"
+    # Lo marcado se recuerda tal cual aunque el objetivo cambie después.
+    client.put(f"/api/today/game:{gid}", json={"done": True})
+    app_settings.set_value(session, "hours_per_day", "3")
+    session.commit()
+    row = client.get("/api/relleno").json()["today"][0]
+    assert row["done"] and row["goal"] == "Juega 2 h"
