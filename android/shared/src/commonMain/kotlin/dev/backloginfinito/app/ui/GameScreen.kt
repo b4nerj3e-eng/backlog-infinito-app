@@ -164,6 +164,13 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
             Icon(Icons.Outlined.MoreVert, contentDescription = "Más opciones", tint = Palette.text)
           }
           DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+            game.rommUrl?.let { url ->
+              DropdownMenuItem(
+                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.PlayArrow, contentDescription = null) },
+                text = { Text("Abrir en RoMM" + (game.rommPlatform?.let { " ($it)" } ?: "")) },
+                onClick = { moreMenu = false; uriHandler.openUri(url) },
+              )
+            }
             DropdownMenuItem(
               leadingIcon = { Icon(Icons.Outlined.Image, contentDescription = null) },
               text = { Text("Cambiar portada") },

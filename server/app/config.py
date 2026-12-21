@@ -27,6 +27,10 @@ class Settings:
     gw2_api_key: str = ""
     blizzard_client_id: str = ""
     blizzard_client_secret: str = ""
+    romm_url: str = ""
+    romm_public_url: str = ""
+    romm_user: str = ""
+    romm_password: str = ""
 
 
 @lru_cache
@@ -50,4 +54,8 @@ def get_settings() -> Settings:
         gw2_api_key=os.environ.get("GW2_API_KEY", "").strip(),
         blizzard_client_id=os.environ.get("BLIZZARD_CLIENT_ID", "").strip(),
         blizzard_client_secret=os.environ.get("BLIZZARD_CLIENT_SECRET", "").strip(),
+        romm_url=os.environ.get("ROMM_URL", "").strip().rstrip("/"),
+        romm_public_url=os.environ.get("ROMM_PUBLIC_URL", "").strip().rstrip("/"),
+        romm_user=os.environ.get("ROMM_USER", "").strip(),
+        romm_password=os.environ.get("ROMM_PASSWORD", ""),
     )

@@ -89,6 +89,8 @@ def game_detail(session: Session, game: Game) -> dict:
     card.update(
         {
             "summary": game.summary,
+            "romm_url": _romm_url(game.romm_id),
+            "romm_platform": game.romm_platform if game.romm_id else None,
             "storyline": game.storyline,
             "background_url": game.hero_url or game.background_url,
             "cover_url_igdb": game.cover_url,
@@ -124,6 +126,12 @@ def game_detail(session: Session, game: Game) -> dict:
         }
     )
     return card
+
+
+def _romm_url(rom_id):
+    from .romm import rom_url
+
+    return rom_url(rom_id)
 
 
 def _place(session: Session, game_id: int, entry) -> Optional[str]:

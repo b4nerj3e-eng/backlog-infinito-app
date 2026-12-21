@@ -460,6 +460,7 @@ def _integrations_out(session: Session) -> dict:
         "wow_retail_characters": integrations.setting(session, "wow_retail_characters"),
         "warframe_name": integrations.setting(session, "warframe_name"),
         "warframe_platform": integrations.setting(session, "warframe_platform") or "pc",
+        "hsr_uid": integrations.setting(session, "hsr_uid"),
         "gw2": bool(s.gw2_api_key),
         "blizzard": bool(s.blizzard_client_id and s.blizzard_client_secret),
         "last_sync": integrations.status["last_sync"],
@@ -501,6 +502,7 @@ class IntegrationsBody(BaseModel):
     wow_retail_characters: Optional[str] = None
     warframe_name: Optional[str] = None
     warframe_platform: Optional[Literal["pc", "ps", "xbox", "switch"]] = None
+    hsr_uid: Optional[str] = None
 
 
 @router.get("/integrations")
@@ -524,6 +526,11 @@ def put_integrations(body: IntegrationsBody, session: Session = Depends(get_sess
         app_settings.set_value(session, "wow_retail_characters", body.wow_retail_characters.strip())
     if body.warframe_name is not None:
         app_settings.set_value(session, "warframe_name", body.warframe_name.strip())
+    if body.hsr_uid is not None:
+        uid = body.hsr_uid.strip()
+        if uid and not uid.isdigit():
+            raise HTTPException(422, "El UID de Star Rail es un número (lo ves abajo a la izquierda en el juego).")
+        app_settings.set_value(session, "hsr_uid", uid)
     if body.warframe_platform is not None:
         app_settings.set_value(session, "warframe_platform", body.warframe_platform)
     session.commit()

@@ -66,6 +66,9 @@ class Game(SQLModel, table=True):
     grid_url: Optional[str] = None
     hero_url: Optional[str] = None
     sgdb_fetched_at: Optional[datetime] = None
+    # RoMM: la ROM que tienes de este juego (id y plataforma en RoMM)
+    romm_id: Optional[int] = None
+    romm_platform: Optional[str] = None
 
     # Precio en IsThereAnyDeal (solo wishlist): {"price", "regular", "cut", "currency", "shop", "url", "low", "low_shop"}
     itad_id: Optional[str] = None

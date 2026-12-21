@@ -168,6 +168,8 @@ data class LaneRef(
 @Serializable
 data class GameDetail(
   val id: Int,
+  @SerialName("romm_url") val rommUrl: String? = null,
+  @SerialName("romm_platform") val rommPlatform: String? = null,
   @SerialName("igdb_id") val igdbId: Int? = null,
   val name: String,
   @SerialName("release_date") val releaseDate: String? = null,
@@ -612,6 +614,7 @@ data class IntegrationsOut(
   @SerialName("wow_retail_characters") val wowRetailCharacters: String = "",
   @SerialName("warframe_name") val warframeName: String = "",
   @SerialName("warframe_platform") val warframePlatform: String = "pc",
+  @SerialName("hsr_uid") val hsrUid: String = "",
   val gw2: Boolean = false,
   val blizzard: Boolean = false,
   @SerialName("last_sync") val lastSync: String? = null,
@@ -634,6 +637,7 @@ data class IntegrationsBody(
   @SerialName("wow_retail_characters") val wowRetailCharacters: String,
   @SerialName("warframe_name") val warframeName: String? = null,
   @SerialName("warframe_platform") val warframePlatform: String? = null,
+  @SerialName("hsr_uid") val hsrUid: String? = null,
 )
 
 

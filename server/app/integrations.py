@@ -33,6 +33,7 @@ SETTING_KEYS = {
     "wow_retail_characters": "WOW_RETAIL_CHARACTERS",
     "warframe_name": "WARFRAME_NAME",
     "warframe_platform": "WARFRAME_PLATFORM",
+    "hsr_uid": "HSR_UID",
 }
 
 
@@ -815,6 +816,53 @@ async def sync_warframe(session: Session) -> dict:
     return {"configured": True, "updated": 0, "mastery": info.get("PlayerLevel")}
 
 
+# ---------------------------------------------------------------- Honkai: Star Rail (Enka.Network, por UID)
+
+
+async def fetch_hsr(uid: str) -> dict:
+    """Escaparate público de Star Rail vía Enka.Network: nivel, equilibrio, personajes y logros."""
+    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "BacklogInfinito/1.0"}) as http:
+        r = await http.get(f"https://enka.network/api/hsr/uid/{uid}")
+        if r.status_code == 400:
+            raise RuntimeError("El UID de Star Rail no es válido.")
+        if r.status_code == 404:
+            raise RuntimeError("Enka no encuentra ese UID de Star Rail.")
+        if r.status_code == 429:
+            raise RuntimeError("Enka pide esperar un poco antes de volver a consultar.")
+        r.raise_for_status()
+        return r.json()
+
+
+def hsr_profile(data: dict) -> dict:
+    d = data.get("detailInfo") or {}
+    rec = d.get("recordInfo") or {}
+    facts = []
+    for label, value in (
+        ("Nivel de trazacaminos", d.get("level")),
+        ("Equilibrio", d.get("worldLevel")),
+        ("Personajes", rec.get("avatarCount")),
+        ("Logros", rec.get("achievementCount")),
+        ("Conos de luz", rec.get("equipmentCount")),
+    ):
+        if value is not None:
+            facts.append({"label": label, "value": str(value)})
+    return {
+        "title": d.get("nickname"),
+        "subtitle": f"Nivel {d.get('level', '?')} · Equilibrio {d.get('worldLevel', '?')}",
+        "facts": facts,
+        "url": f"https://enka.network/hsr/{data.get('uid') or ''}",
+    }
+
+
+async def sync_hsr(session: Session) -> dict:
+    uid = setting(session, "hsr_uid")
+    if not uid:
+        return {"configured": False}
+    data = await _fetch["hsr"](uid)
+    save_profile(session, "hsr", hsr_profile(data))
+    return {"configured": True, "updated": 0, "level": (data.get("detailInfo") or {}).get("level")}
+
+
 # ---------------------------------------------------------------- Perfiles, horas, objetivos y "Hoy"
 
 
@@ -846,6 +894,8 @@ def source_for(title: str) -> Optional[str]:
         return "wow"
     if "warframe" in n:
         return "warframe"
+    if "star rail" in n:
+        return "hsr"
     return None
 
 
@@ -933,6 +983,7 @@ _fetch = {
     "wow": fetch_wow_forever,
     "wow_retail": fetch_wow_retail,
     "warframe": fetch_warframe,
+    "hsr": fetch_hsr,
 }
 status: dict = {"last_sync": None, "results": {}, "running": False}
 _task = None
@@ -976,9 +1027,23 @@ def start_background_sync() -> bool:
     return True
 
 
+async def _sync_romm(session: Session) -> dict:
+    from .romm import sync_romm
+
+    return await sync_romm(session)
+
+
 async def sync_all(session: Session) -> dict:
     results = {}
-    for name, fn in (("ff14", sync_ff14), ("gw2", sync_gw2), ("wow", sync_wow), ("wow_retail", sync_wow_retail), ("warframe", sync_warframe)):
+    for name, fn in (
+        ("ff14", sync_ff14),
+        ("gw2", sync_gw2),
+        ("wow", sync_wow),
+        ("wow_retail", sync_wow_retail),
+        ("warframe", sync_warframe),
+        ("hsr", sync_hsr),
+        ("romm", _sync_romm),
+    ):
         try:
             results[name] = await fn(session)
             session.commit()

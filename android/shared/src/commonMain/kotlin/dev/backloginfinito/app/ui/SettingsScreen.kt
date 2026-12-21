@@ -448,7 +448,7 @@ private fun Card(title: String, content: @Composable () -> Unit) {
   }
 }
 
-private val integrationNames = listOf("ff14" to "FF14", "gw2" to "Guild Wars 2", "wow" to "WoW Forever", "wow_retail" to "WoW", "warframe" to "Warframe")
+private val integrationNames = listOf("ff14" to "FF14", "gw2" to "Guild Wars 2", "wow" to "WoW Forever", "wow_retail" to "WoW", "warframe" to "Warframe", "hsr" to "Star Rail", "romm" to "RoMM")
 
 /** Una línea por API: "FF14: 3 actualizados", "GW2: sin configurar"... */
 fun integrationSummary(out: IntegrationsOut): List<String> =
@@ -476,6 +476,7 @@ private fun OnlineGamesCard() {
   var retail by remember { mutableStateOf("") }
   var warframe by remember { mutableStateOf("") }
   var wfPlatform by remember { mutableStateOf("pc") }
+  var hsrUid by remember { mutableStateOf("") }
   var busy by remember { mutableStateOf(false) }
   LaunchedEffect(data.value == null) {
     data.value?.let {
@@ -484,6 +485,7 @@ private fun OnlineGamesCard() {
       retail = it.wowRetailCharacters
       warframe = it.warframeName
       wfPlatform = it.warframePlatform
+      hsrUid = it.hsrUid
     }
   }
   Card("Juegos online (Relleno)") {
@@ -544,13 +546,21 @@ private fun OnlineGamesCard() {
       color = Palette.textMuted,
       fontSize = 12.sp,
     )
+    OutlinedTextField(
+      hsrUid,
+      { hsrUid = it.filter(Char::isDigit) },
+      label = { Text("Honkai: Star Rail: tu UID") },
+      singleLine = true,
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+      modifier = Modifier.fillMaxWidth(),
+    )
     Button(
       enabled = !busy,
       onClick = {
         busy = true
         app.run {
           try {
-            app.api.saveIntegrations(IntegrationsBody(ff14, realm, retail, warframe, wfPlatform))
+            app.api.saveIntegrations(IntegrationsBody(ff14, realm, retail, warframe, wfPlatform, hsrUid))
             val out = app.api.syncIntegrations()
             data.set(out)
             app.changed()

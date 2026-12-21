@@ -181,3 +181,44 @@ def test_sync_warframe(client, monkeypatch):
     facts = {f["label"]: f["value"] for f in detail["profile"]["facts"]}
     assert facts["Rango de maestría"] == "17" and facts["Horas jugadas"] == "100" and facts["Nodos del mapa estelar"] == "1"
     assert client.get(f"/api/games/{detail['game']['id']}").json()["entry"]["hours_played"] == 100
+
+
+def test_sync_hsr(client, monkeypatch):
+    tid = _tracker(client, "Honkai: Star Rail", "checklist", [{"name": "Penacony"}])
+
+    async def hsr(uid):
+        assert uid == "700000001"
+        return {"uid": uid, "detailInfo": {"nickname": "Trazacaminos", "level": 62, "worldLevel": 6,
+                                           "recordInfo": {"avatarCount": 40, "achievementCount": 500}}}
+
+    monkeypatch.setitem(integrations._fetch, "hsr", hsr)
+    assert client.put("/api/integrations", json={"hsr_uid": "abc"}).status_code == 422
+    client.put("/api/integrations", json={"hsr_uid": "700000001"})
+    out = client.post("/api/integrations/sync", params={"wait": True}).json()
+    assert out["results"]["hsr"]["level"] == 62
+    facts = {f["label"]: f["value"] for f in client.get(f"/api/trackers/{tid}").json()["profile"]["facts"]}
+    assert facts["Nivel de trazacaminos"] == "62" and facts["Equilibrio"] == "6" and facts["Personajes"] == "40"
+
+
+def test_sync_romm(client, monkeypatch):
+    from app import romm
+    from app.config import get_settings
+
+    gid = client.post("/api/games", json={"name": "Final Fantasy IX", "in_collection": True}).json()["id"]
+
+    async def roms():
+        return [{"id": 42, "name": "Final Fantasy IX (Disc 1)", "igdb_id": None, "platform_display_name": "PlayStation"}]
+
+    monkeypatch.setitem(romm._fetch, "roms", roms)
+    monkeypatch.setenv("ROMM_URL", "http://romm:8080")
+    monkeypatch.setenv("ROMM_PUBLIC_URL", "https://ejemplo.es/romm/")
+    monkeypatch.setenv("ROMM_USER", "lector")
+    monkeypatch.setenv("ROMM_PASSWORD", "x")
+    get_settings.cache_clear()
+    try:
+        out = client.post("/api/integrations/sync", params={"wait": True}).json()
+        assert out["results"]["romm"]["linked"] == 1
+        g = client.get(f"/api/games/{gid}").json()
+        assert g["romm_url"] == "https://ejemplo.es/romm/rom/42" and g["romm_platform"] == "PlayStation"
+    finally:
+        get_settings.cache_clear()
