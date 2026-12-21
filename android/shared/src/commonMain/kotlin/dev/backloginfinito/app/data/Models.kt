@@ -610,6 +610,8 @@ data class IntegrationsOut(
   @SerialName("ff14_lodestone_id") val ff14LodestoneId: String = "",
   @SerialName("wow_realm") val wowRealm: String = "",
   @SerialName("wow_retail_characters") val wowRetailCharacters: String = "",
+  @SerialName("warframe_name") val warframeName: String = "",
+  @SerialName("warframe_platform") val warframePlatform: String = "pc",
   val gw2: Boolean = false,
   val blizzard: Boolean = false,
   @SerialName("last_sync") val lastSync: String? = null,
@@ -630,6 +632,8 @@ data class IntegrationsBody(
   @SerialName("ff14_lodestone_id") val ff14LodestoneId: String,
   @SerialName("wow_realm") val wowRealm: String,
   @SerialName("wow_retail_characters") val wowRetailCharacters: String,
+  @SerialName("warframe_name") val warframeName: String? = null,
+  @SerialName("warframe_platform") val warframePlatform: String? = null,
 )
 
 

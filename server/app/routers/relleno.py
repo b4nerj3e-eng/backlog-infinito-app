@@ -458,6 +458,8 @@ def _integrations_out(session: Session) -> dict:
         "ff14_lodestone_id": integrations.setting(session, "ff14_lodestone_id"),
         "wow_realm": integrations.setting(session, "wow_realm"),
         "wow_retail_characters": integrations.setting(session, "wow_retail_characters"),
+        "warframe_name": integrations.setting(session, "warframe_name"),
+        "warframe_platform": integrations.setting(session, "warframe_platform") or "pc",
         "gw2": bool(s.gw2_api_key),
         "blizzard": bool(s.blizzard_client_id and s.blizzard_client_secret),
         "last_sync": integrations.status["last_sync"],
@@ -497,6 +499,8 @@ class IntegrationsBody(BaseModel):
     ff14_lodestone_id: Optional[str] = None
     wow_realm: Optional[str] = None
     wow_retail_characters: Optional[str] = None
+    warframe_name: Optional[str] = None
+    warframe_platform: Optional[Literal["pc", "ps", "xbox", "switch"]] = None
 
 
 @router.get("/integrations")
@@ -518,6 +522,10 @@ def put_integrations(body: IntegrationsBody, session: Session = Depends(get_sess
         app_settings.set_value(session, "wow_flavour", "")
     if body.wow_retail_characters is not None:
         app_settings.set_value(session, "wow_retail_characters", body.wow_retail_characters.strip())
+    if body.warframe_name is not None:
+        app_settings.set_value(session, "warframe_name", body.warframe_name.strip())
+    if body.warframe_platform is not None:
+        app_settings.set_value(session, "warframe_platform", body.warframe_platform)
     session.commit()
     return _integrations_out(session)
 

@@ -448,7 +448,7 @@ private fun Card(title: String, content: @Composable () -> Unit) {
   }
 }
 
-private val integrationNames = listOf("ff14" to "FF14", "gw2" to "Guild Wars 2", "wow" to "WoW Forever", "wow_retail" to "WoW")
+private val integrationNames = listOf("ff14" to "FF14", "gw2" to "Guild Wars 2", "wow" to "WoW Forever", "wow_retail" to "WoW", "warframe" to "Warframe")
 
 /** Una línea por API: "FF14: 3 actualizados", "GW2: sin configurar"... */
 fun integrationSummary(out: IntegrationsOut): List<String> =
@@ -474,12 +474,16 @@ private fun OnlineGamesCard() {
   var ff14 by remember { mutableStateOf("") }
   var realm by remember { mutableStateOf("") }
   var retail by remember { mutableStateOf("") }
+  var warframe by remember { mutableStateOf("") }
+  var wfPlatform by remember { mutableStateOf("pc") }
   var busy by remember { mutableStateOf(false) }
   LaunchedEffect(data.value == null) {
     data.value?.let {
       ff14 = it.ff14LodestoneId
       realm = it.wowRealm
       retail = it.wowRetailCharacters
+      warframe = it.warframeName
+      wfPlatform = it.warframePlatform
     }
   }
   Card("Juegos online (Relleno)") {
@@ -523,13 +527,30 @@ private fun OnlineGamesCard() {
       placeholder = { Text("Garrok, Brannok-Zuljin") },
       modifier = Modifier.fillMaxWidth(),
     )
+    OutlinedTextField(
+      warframe,
+      { warframe = it },
+      label = { Text("Warframe: tu nombre en el juego") },
+      singleLine = true,
+      modifier = Modifier.fillMaxWidth(),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      listOf("pc" to "PC", "ps" to "PlayStation", "xbox" to "Xbox", "switch" to "Switch").forEach { (key, label) ->
+        androidx.compose.material3.FilterChip(selected = wfPlatform == key, onClick = { wfPlatform = key }, label = { Text(label) })
+      }
+    }
+    Text(
+      "Warframe da tu perfil público sin clave: rango de maestría, horas y misiones. Se actualiza al cerrar sesión en el juego.",
+      color = Palette.textMuted,
+      fontSize = 12.sp,
+    )
     Button(
       enabled = !busy,
       onClick = {
         busy = true
         app.run {
           try {
-            app.api.saveIntegrations(IntegrationsBody(ff14, realm, retail))
+            app.api.saveIntegrations(IntegrationsBody(ff14, realm, retail, warframe, wfPlatform))
             val out = app.api.syncIntegrations()
             data.set(out)
             app.changed()

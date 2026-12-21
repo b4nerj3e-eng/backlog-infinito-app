@@ -31,6 +31,8 @@ SETTING_KEYS = {
     "ff14_lodestone_id": "FF14_LODESTONE_ID",
     "wow_realm": "WOW_REALM",
     "wow_retail_characters": "WOW_RETAIL_CHARACTERS",
+    "warframe_name": "WARFRAME_NAME",
+    "warframe_platform": "WARFRAME_PLATFORM",
 }
 
 
@@ -742,6 +744,77 @@ async def sync_wow_retail(session: Session) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- Warframe (perfil público, sin clave)
+
+WARFRAME_HOSTS = {"pc": "content", "ps": "content-ps4", "xbox": "content-xb1", "switch": "content-swi"}
+
+
+async def fetch_warframe(name: str, platform: str = "pc") -> dict:
+    """Perfil público de Warframe (el mismo que ves en el juego). Se actualiza al cerrar sesión en el juego."""
+    host = WARFRAME_HOSTS.get(platform, "content")
+    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "BacklogInfinito/1.0"}) as http:
+        r = await http.get(f"https://{host}.warframe.com/dynamic/getProfileViewingData.php", params={"n": name})
+        if r.status_code == 409:
+            raise RuntimeError("Ese jugador está en otra plataforma: cámbiala en Ajustes.")
+        if r.status_code in (400, 404):
+            raise RuntimeError(f"No encuentro a «{name}» en Warframe.")
+        r.raise_for_status()
+        return r.json()
+
+
+def warframe_profile(data: dict) -> dict:
+    info = (data.get("Results") or [{}])[0]
+    stats = data.get("Stats") or {}
+    name = info.get("DisplayName")
+    if isinstance(name, dict):
+        name = name.get("Name") or name.get("name")
+    facts = []
+    if info.get("PlayerLevel") is not None:
+        facts.append({"label": "Rango de maestría", "value": str(info["PlayerLevel"])})
+    secs = stats.get("TimePlayedSec")
+    if secs:
+        facts.append({"label": "Horas jugadas", "value": f"{round(secs / 3600):,}".replace(",", ".")})
+    if stats.get("MissionsCompleted") is not None:
+        facts.append({"label": "Misiones completadas", "value": f"{stats['MissionsCompleted']:,}".replace(",", ".")})
+    nodes = [m for m in info.get("Missions") or [] if (m.get("Completes") or 0) > 0]
+    if nodes:
+        facts.append({"label": "Nodos del mapa estelar", "value": str(len(nodes))})
+    if info.get("GuildName"):
+        facts.append({"label": "Clan", "value": str(info["GuildName"])})
+    return {"title": name, "subtitle": f"Rango de maestría {info.get('PlayerLevel', '?')}", "facts": facts}
+
+
+async def sync_warframe(session: Session) -> dict:
+    name = setting(session, "warframe_name")
+    if not name:
+        return {"configured": False}
+    data = await _fetch["warframe"](name, setting(session, "warframe_platform") or "pc")
+    save_profile(session, "warframe", warframe_profile(data))
+    secs = (data.get("Stats") or {}).get("TimePlayedSec")
+    tracker = _tracker(session, "warframe")
+    game_id = tracker.game_id if tracker else None
+    if game_id is None:
+        from .models import Game
+
+        g = session.exec(select(Game).where(Game.name.ilike("warframe"))).first()
+        game_id = g.id if g else None
+    if secs and game_id:
+        # Horas como una tienda más: suben las del juego y salen sesiones propuestas.
+        from .models import StoreGame
+        from .stores import apply_playtime
+
+        row = session.exec(select(StoreGame).where(StoreGame.store == "warframe", StoreGame.store_id == "account")).first()
+        if row is None:
+            row = StoreGame(store="warframe", store_id="account", name="Warframe", baseline=True)
+        row.game_id = game_id
+        row.playtime_minutes = round(secs / 60)
+        session.add(row)
+        session.flush()
+        apply_playtime(session)
+    info = (data.get("Results") or [{}])[0]
+    return {"configured": True, "updated": 0, "mastery": info.get("PlayerLevel")}
+
+
 # ---------------------------------------------------------------- Perfiles, horas, objetivos y "Hoy"
 
 
@@ -771,6 +844,8 @@ def source_for(title: str) -> Optional[str]:
         return "wow_forever"
     if "world of warcraft" in n:
         return "wow"
+    if "warframe" in n:
+        return "warframe"
     return None
 
 
@@ -852,7 +927,13 @@ def auto_goals(session: Session) -> int:
 
 # ---------------------------------------------------------------- Todo junto
 
-_fetch = {"lodestone": fetch_lodestone, "gw2": fetch_gw2, "wow": fetch_wow_forever, "wow_retail": fetch_wow_retail}
+_fetch = {
+    "lodestone": fetch_lodestone,
+    "gw2": fetch_gw2,
+    "wow": fetch_wow_forever,
+    "wow_retail": fetch_wow_retail,
+    "warframe": fetch_warframe,
+}
 status: dict = {"last_sync": None, "results": {}, "running": False}
 _task = None
 
@@ -897,7 +978,7 @@ def start_background_sync() -> bool:
 
 async def sync_all(session: Session) -> dict:
     results = {}
-    for name, fn in (("ff14", sync_ff14), ("gw2", sync_gw2), ("wow", sync_wow), ("wow_retail", sync_wow_retail)):
+    for name, fn in (("ff14", sync_ff14), ("gw2", sync_gw2), ("wow", sync_wow), ("wow_retail", sync_wow_retail), ("warframe", sync_warframe)):
         try:
             results[name] = await fn(session)
             session.commit()

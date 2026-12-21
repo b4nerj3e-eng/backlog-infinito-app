@@ -158,3 +158,26 @@ def test_plan_import_and_steps(client):
     nxt = plan["next_step"]
     plan = client.patch(f"/api/plan-steps/{nxt}", json={"done": True}).json()["plan"]
     assert plan["next_step"] is None and plan["steps_done"] == 2
+
+
+def test_sync_warframe(client, monkeypatch):
+    tid = _tracker(client, "Warframe", "checklist", [{"name": "Capítulo 2"}])
+    seen = {}
+
+    async def wf(name, platform):
+        seen["args"] = (name, platform)
+        return {
+            "Results": [{"DisplayName": "Tenno123", "PlayerLevel": 17, "GuildName": "Clan",
+                         "Missions": [{"Tag": "SolNode1", "Completes": 3}, {"Tag": "SolNode2", "Completes": 0}]}],
+            "Stats": {"TimePlayedSec": 360000, "MissionsCompleted": 1234},
+        }
+
+    monkeypatch.setitem(integrations._fetch, "warframe", wf)
+    out = client.put("/api/integrations", json={"warframe_name": " Tenno123 ", "warframe_platform": "ps"}).json()
+    assert out["warframe_name"] == "Tenno123" and out["warframe_platform"] == "ps"
+    out = client.post("/api/integrations/sync", params={"wait": True}).json()
+    assert out["results"]["warframe"]["mastery"] == 17 and seen["args"] == ("Tenno123", "ps")
+    detail = client.get(f"/api/trackers/{tid}").json()
+    facts = {f["label"]: f["value"] for f in detail["profile"]["facts"]}
+    assert facts["Rango de maestría"] == "17" and facts["Horas jugadas"] == "100" and facts["Nodos del mapa estelar"] == "1"
+    assert client.get(f"/api/games/{detail['game']['id']}").json()["entry"]["hours_played"] == 100
