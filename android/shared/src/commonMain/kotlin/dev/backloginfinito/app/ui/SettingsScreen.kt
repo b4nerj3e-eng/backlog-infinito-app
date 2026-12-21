@@ -395,6 +395,12 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
       OutlinedButton(onClick = { pickBackup() }, modifier = Modifier.fillMaxWidth()) {
         Text("Restaurar una copia")
       }
+      OutlinedButton(
+        onClick = { app.run { saveFile("backlog-infinito-juegos-${todayIso()}.csv", "text/csv", app.api.exportGamesCsv()) } },
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text("Exportar lista de juegos (CSV para Excel)")
+      }
     }
 
     Card("Servidor") {

@@ -81,9 +81,9 @@ actual fun rememberFileSaver(onSaved: (Boolean) -> Unit): (String, String, ByteA
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val pending = remember { PendingSave() }
-  // El tipo MIME del diálogo se fija al crear el lanzador; las copias son JSON.
+  // Tipo genérico: el nombre ya lleva la extensión (.json, .csv, .html) y así no se cambia.
   val launcher =
-    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
       val bytes = pending.bytes
       pending.bytes = null
       if (uri == null || bytes == null) {

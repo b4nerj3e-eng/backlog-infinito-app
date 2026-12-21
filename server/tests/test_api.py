@@ -866,3 +866,21 @@ def test_today_goal_uses_set_hours_and_keeps_marked_goal(client, session):
     session.commit()
     row = client.get("/api/relleno").json()["today"][0]
     assert row["done"] and row["goal"] == "Juega 2 h"
+
+
+def test_export_csv_and_recap(client, session):
+    import asyncio
+
+    from app.export import recap_html
+
+    _load(client)
+    games = client.get("/api/games", params={"view": "collection", "group": "none"}).json()["groups"][0]["items"]
+    gid = games[0]["id"]
+    client.patch(f"/api/games/{gid}/entry", json={"rating": 9, "status": "terminado", "completion_date": "2026-05-10"})
+    r = client.get("/api/export/games.csv")
+    assert r.status_code == 200
+    text = r.content.decode("utf-8-sig")
+    assert text.splitlines()[0].startswith("Nombre;Dónde está;Estado")
+    assert games[0]["name"] in text
+    page = asyncio.run(recap_html(session, 2026, fetch_images=False))
+    assert "Mi 2026 en juegos" in page and games[0]["name"] in page and "★ 9" in page

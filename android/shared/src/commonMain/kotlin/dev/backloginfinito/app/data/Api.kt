@@ -307,6 +307,10 @@ class Api(baseUrl: String, private val token: String) {
 
   suspend fun exportBackup(): ByteArray = check(http.get(url("/api/backup"))).body()
 
+  suspend fun exportGamesCsv(): ByteArray = check(http.get(url("/api/export/games.csv"))).body()
+
+  suspend fun exportRecap(year: Int): ByteArray = check(http.get(url("/api/export/recap/$year"))).body()
+
   suspend fun restoreBackup(bytes: ByteArray): JsonObject = upload("/api/backup/restore", mapOf("file" to ("copia.json" to bytes)))
 
   suspend fun tags(): List<TagCount> = getJson("/api/tags")

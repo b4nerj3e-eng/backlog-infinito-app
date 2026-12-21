@@ -269,6 +269,12 @@ fun YearsCard() {
     detail.value?.let { d ->
       if (d.best.isNotEmpty()) Text("Mejor nota: " + d.best.joinToString(", "), color = Palette.textMuted, fontSize = 12.5.sp)
       d.longest?.let { Text("El más largo: ${it.name} (${fmtHours(it.hours)})", color = Palette.textMuted, fontSize = 12.5.sp) }
+      val saveRecap = dev.backloginfinito.app.platform.rememberFileSaver { ok ->
+        if (ok) app.toast("Guardado: ábrelo en el navegador para verlo, compartirlo o imprimirlo en PDF")
+      }
+      OutlinedButton(onClick = { app.run { saveRecap("mi-$year-en-juegos.html", "text/html", app.api.exportRecap(year)) } }) {
+        Text("Guardar resumen para compartir")
+      }
       var covers by remember { mutableStateOf(app.prefs.yearCovers) }
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FilterChip(selected = covers, onClick = { covers = true; app.prefs.yearCovers = true }, label = { Text("Carátulas") })

@@ -62,6 +62,31 @@ def export_backup(session: Session = Depends(get_session)):
     )
 
 
+@router.get("/export/games.csv")
+def export_games_csv(session: Session = Depends(get_session)):
+    from ..export import games_csv
+
+    name = f"backlog-infinito-juegos-{date.today().isoformat()}.csv"
+    return Response(
+        games_csv(session),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.get("/export/recap/{year}")
+async def export_recap(year: int, session: Session = Depends(get_session)):
+    """Resumen del año para compartir: HTML con las portadas dentro (se abre sin conexión e imprime a PDF)."""
+    from ..export import recap_html
+
+    page = await recap_html(session, year)
+    return Response(
+        page.encode("utf-8"),
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="mi-{year}-en-juegos.html"'},
+    )
+
+
 @router.post("/backup/restore")
 async def restore_backup(file: UploadFile = File(...), session: Session = Depends(get_session)):
     try:
