@@ -639,7 +639,7 @@ private fun ItemRow(item: TrackerItem, levels: Boolean, onCycle: () -> Unit, onL
         modifier = Modifier.padding(horizontal = 8.dp),
       )
       // El + se para en la meta (p. ej. 90): no se puede pasar de ahí a mano
-    SmallRoundButton(Icons.Outlined.Add, "Subir nivel", enabled = target == null || target <= 0 || level < target) { onLevel(1) }
+      SmallRoundButton(Icons.Outlined.Add, "Subir nivel", enabled = item.target == null || (item.level ?: 0) < item.target) { onLevel(1) }
     }
   }
 }
