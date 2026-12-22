@@ -638,18 +638,24 @@ private fun ItemRow(item: TrackerItem, levels: Boolean, onCycle: () -> Unit, onL
         fontSize = 14.sp,
         modifier = Modifier.padding(horizontal = 8.dp),
       )
-      SmallRoundButton(Icons.Outlined.Add, "Subir nivel") { onLevel(1) }
+      // El + se para en la meta (p. ej. 90): no se puede pasar de ahí a mano
+    SmallRoundButton(Icons.Outlined.Add, "Subir nivel", enabled = target == null || target <= 0 || level < target) { onLevel(1) }
     }
   }
 }
 
 @Composable
-private fun SmallRoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun SmallRoundButton(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  label: String,
+  enabled: Boolean = true,
+  onClick: () -> Unit,
+) {
   Box(
-    Modifier.size(32.dp).clip(RoundedCornerShape(50)).background(Palette.surfaceHigh).clickable(onClick = onClick),
+    Modifier.size(32.dp).clip(RoundedCornerShape(50)).background(Palette.surfaceHigh).clickable(enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
   ) {
-    Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
+    Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp), tint = if (enabled) Palette.text else Palette.textQuiet.copy(alpha = 0.4f))
   }
 }
 
@@ -967,7 +973,8 @@ private fun LevelCard(item: TrackerItem, color: Color, onLevel: (Int) -> Unit, o
       Text("$level", fontWeight = FontWeight.Black, fontSize = 20.sp, color = if (reached) Palette.good else Palette.text)
       Text(target?.let { "de $it" } ?: "nivel", color = Palette.textMuted, fontSize = 11.sp)
     }
-    SmallRoundButton(Icons.Outlined.Add, "Subir nivel") { onLevel(1) }
+    // El + se para en la meta (p. ej. 90): no se puede pasar de ahí a mano
+    SmallRoundButton(Icons.Outlined.Add, "Subir nivel", enabled = target == null || target <= 0 || level < target) { onLevel(1) }
     Spacer(Modifier.width(10.dp))
   }
 }

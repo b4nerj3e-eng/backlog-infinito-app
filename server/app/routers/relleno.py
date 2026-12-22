@@ -322,7 +322,13 @@ def patch_item(item_id: int, body: ItemPatch, session: Session = Depends(get_ses
     if body.clear_target:
         item.target = None
     if body.add_levels:
-        item.level = (item.level or 0) + body.add_levels
+        new_level = (item.level or 0) + body.add_levels
+        # Con el +, no se pasa de la meta puesta (la sincronización con el juego sí puede)
+        if body.add_levels > 0 and item.target and (item.level or 0) < item.target:
+            new_level = min(new_level, item.target)
+        elif body.add_levels > 0 and item.target and (item.level or 0) >= item.target:
+            new_level = item.level or 0
+        item.level = new_level
     if "fun" in data:
         item.fun = data["fun"] or None
     item.updated_at = utcnow()

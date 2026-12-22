@@ -455,6 +455,8 @@ def test_relleno_trackers_goals_and_import(client):
     item = t["items"][0]
     t = client.patch(f"/api/tracker-items/{item['id']}", json={"add_levels": 2}).json()
     assert t["items"][0]["level"] == 30 and t["done"] == 1
+    t = client.patch(f"/api/tracker-items/{item['id']}", json={"add_levels": 1}).json()
+    assert t["items"][0]["level"] == 30  # el + no pasa de la meta
 
     goals = client.get("/api/goals", params={"year": 2026}).json()
     jan = goals["months"][0]["goals"]
