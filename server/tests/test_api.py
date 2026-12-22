@@ -886,3 +886,16 @@ def test_export_csv_and_recap(client, session):
     assert games[0]["name"] in text
     page = asyncio.run(recap_html(session, 2026, fetch_images=False))
     assert "Mi 2026 en juegos" in page and games[0]["name"] in page and "★ 9" in page
+
+
+def test_daily_level_goal_marks_itself(client):
+    gid = client.post("/api/games", json={"name": "Final Fantasy XIV Online", "in_collection": True}).json()["id"]
+    t = client.post("/api/trackers", json={"game_id": gid, "kind": "levels"}).json()
+    client.patch(f"/api/trackers/{t['id']}", json={"daily_goal": "1 nivel"})
+    t = client.post(f"/api/trackers/{t['id']}/items", json={"name": "Monk", "level": 84, "target": 90}).json()
+    item = t["items"][0]
+    row = next(r for r in client.get("/api/relleno").json()["today"] if r["tracker_id"] == t["id"])
+    assert not row["done"] and "84 → 85" in row["goal"]
+    client.patch(f"/api/tracker-items/{item['id']}", json={"level": 86})
+    row = next(r for r in client.get("/api/relleno").json()["today"] if r["tracker_id"] == t["id"])
+    assert row["done"] and row["goal"] == "Sube 1 nivel a Monk (85 → 86)"

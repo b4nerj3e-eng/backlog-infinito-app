@@ -57,6 +57,52 @@ def set_active(session: Session, game_id: int, active: bool) -> list[int]:
     return ids
 
 
+# ---------------------------------------------------------------- Niveles subidos hoy
+
+LEVELS_KEY = "today_level_ups"
+
+
+def record_level_change(session: Session, item: TrackerItem, old: Optional[int], new: Optional[int], today: Optional[date] = None) -> None:
+    """Apunta el nivel con el que empezó el día cada clase/personaje y el último al que llegó.
+
+    Sirve para que el objetivo diario («sube 1 nivel») se marque solo al subir en la lista o al sincronizar.
+    """
+    if new is None or old == new or item.id is None:
+        return
+    today = today or date.today()
+    try:
+        data = json.loads(app_settings.get_value(session, LEVELS_KEY) or "{}")
+    except ValueError:
+        data = {}
+    if data.get("date") != today.isoformat():
+        data = {"date": today.isoformat(), "items": {}}
+    entry = data["items"].get(str(item.id)) or {"from": old or 0}
+    entry["to"] = new
+    entry["at"] = len(data["items"]) + 1 if str(item.id) not in data["items"] else entry.get("at", 1)
+    data["items"][str(item.id)] = entry
+    # El más reciente, el último: para mostrar «85 → 86» del último que subiste
+    data["last"] = str(item.id)
+    app_settings.set_value(session, LEVELS_KEY, json.dumps(data))
+
+
+def _level_up_today(session: Session, tracker_id: int, today: date) -> Optional[tuple[TrackerItem, int]]:
+    try:
+        data = json.loads(app_settings.get_value(session, LEVELS_KEY) or "{}")
+    except ValueError:
+        return None
+    if data.get("date") != today.isoformat():
+        return None
+    ups = {int(k): v for k, v in (data.get("items") or {}).items() if (v.get("to") or 0) > (v.get("from") or 0)}
+    if not ups:
+        return None
+    items = {i.id: i for i in _items(session, tracker_id) if i.id in ups}
+    if not items:
+        return None
+    last = int(data.get("last") or 0)
+    item_id = last if last in items else next(iter(items))
+    return items[item_id], ups[item_id]["to"]
+
+
 # ---------------------------------------------------------------- Hecho hoy
 
 
@@ -254,6 +300,11 @@ def today_panel(session: Session, today: Optional[date] = None) -> list[dict]:
         game = session.get(Game, t.game_id)
         name = t.title or (game.name if game else "")
         goal, detail = _tracker_goal(session, t, name)
+        leveled = _level_up_today(session, t.id, today) if not in_rotation else None
+        if leveled:
+            # Has subido nivel hoy (en la lista o al sincronizar): objetivo cumplido con el último nivel subido
+            item, to = leveled
+            goal = f"Sube 1 nivel a {item.name} ({to - 1} → {to})"
         rows.append(
             {
                 # En la rotación el check es «objetivo de la semana cumplido»; al cumplir todos, rota
@@ -266,6 +317,7 @@ def today_panel(session: Session, today: Optional[date] = None) -> list[dict]:
                 "badge": f"Semana {week}" if in_rotation else "Diario",
                 "goal": goal,
                 "detail": detail,
+                "leveled_today": bool(leveled),
             }
         )
     done_data = _done_data(session, today)
@@ -278,7 +330,8 @@ def today_panel(session: Session, today: Optional[date] = None) -> list[dict]:
         if r["key"].startswith("week:"):
             r["done"] = int(r["key"][5:]) in week_done
         else:
-            r["done"] = r["key"] in done or bool(r.pop("played_today", False))
-            if r["done"] and done_goals.get(r["key"]):
+            leveled = bool(r.pop("leveled_today", False))
+            r["done"] = r["key"] in done or bool(r.pop("played_today", False)) or leveled
+            if r["done"] and not leveled and done_goals.get(r["key"]):
                 r["goal"] = done_goals[r["key"]]
     return rows

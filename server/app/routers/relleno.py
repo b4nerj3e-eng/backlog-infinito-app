@@ -308,6 +308,7 @@ def patch_item(item_id: int, body: ItemPatch, session: Session = Depends(get_ses
     if not item:
         raise HTTPException(404, "No existe ese elemento.")
     data = body.model_dump(exclude_unset=True)
+    old_level = item.level
     if data.get("name"):
         item.name = data["name"].strip()
     for key in ("section", "note"):
@@ -329,6 +330,10 @@ def patch_item(item_id: int, body: ItemPatch, session: Session = Depends(get_ses
         elif body.add_levels > 0 and item.target and (item.level or 0) >= item.target:
             new_level = item.level or 0
         item.level = new_level
+    if item.level != old_level:
+        from ..today import record_level_change
+
+        record_level_change(session, item, old_level, item.level)
     if "fun" in data:
         item.fun = data["fun"] or None
     item.updated_at = utcnow()

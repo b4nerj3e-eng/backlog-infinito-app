@@ -65,6 +65,9 @@ def _items(session: Session, tracker: Tracker) -> list[TrackerItem]:
 def _set_level(session: Session, item: TrackerItem, level: int) -> bool:
     if item.level is not None and level <= item.level:
         return False
+    from .today import record_level_change
+
+    record_level_change(session, item, item.level, level)
     item.level = level
     if item.target and level >= item.target and item.status not in ("hecho", "descartado"):
         item.status = "hecho"
