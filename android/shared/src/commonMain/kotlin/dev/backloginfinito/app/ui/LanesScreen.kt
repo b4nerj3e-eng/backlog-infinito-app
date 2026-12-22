@@ -197,9 +197,9 @@ private fun Summary(lanes: LanesOut, onSuggest: (String) -> Unit) {
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      Stat("Pendientes", lanes.pending.toString(), Modifier.weight(1f))
+      Stat("Pendientes", lanes.pending.toString(), Modifier.weight(0.9f))
       Stat("Quedan", "${fmtThousands(lanes.remainingHours)} h", Modifier.weight(1.1f))
-      Stat("Fin del backlog", fmtMonthYear(lanes.endWithFullLanes), Modifier.weight(1.2f))
+      Stat("Fin del backlog", fmtMonthYear(lanes.endWithFullLanes), Modifier.weight(1.4f))
     }
     lanes.nextToFinish?.let { next ->
       Row(
@@ -213,8 +213,16 @@ private fun Summary(lanes: LanesOut, onSuggest: (String) -> Unit) {
       ) {
         Icon(Icons.Outlined.Schedule, contentDescription = null, tint = Palette.warning, modifier = Modifier.size(18.dp))
         Text(
-          "${laneName(next.code)} se libera antes: ${next.game} acaba hacia el ${fmtDate(next.end)}." +
-            (next.nextGame?.let { " Luego entra $it." } ?: " No tiene nada en cola."),
+          "${laneName(next.code)} se libera antes: ${next.game} acaba hacia el ${fmtDate(next.end)}. " +
+            (next.nextUp?.let { up ->
+              val info = listOfNotNull(
+                if (up.code == next.code) "mismo carril" else laneName(up.code).replace("El carril", "carril"),
+                up.subgenre,
+                up.hours?.let { fmtHours(it) },
+                up.end?.let { "hasta el ${fmtDate(it)}" },
+              ).joinToString(" · ")
+              "Entonces empieza ${up.game} ($info)."
+            } ?: next.nextGame?.let { "Luego entra $it." } ?: "No tiene nada en cola."),
           color = Palette.warning,
           fontSize = 13.sp,
           lineHeight = 17.sp,
@@ -232,7 +240,7 @@ private fun laneName(code: String) = code.removePrefix("C").toIntOrNull()?.let {
 private fun Stat(label: String, value: String, modifier: Modifier) {
   Column(modifier) {
     Text(label, color = Palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(value, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    Text(value, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
   }
 }
 

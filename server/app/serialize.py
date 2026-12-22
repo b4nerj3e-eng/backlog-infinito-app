@@ -224,6 +224,27 @@ def _next_to_finish(schedule: Schedule) -> Optional[dict]:
     current = [sl for sl in schedule.lanes if sl.current and sl.current.end]
     if not current:
         return None
-    sl = min(current, key=lambda l: l.current.end)
+    playing = [l for l in current if l.current.start and l.current.start <= schedule.today] or current
+    sl = min(playing, key=lambda l: l.current.end)
     nxt = sl.pending[1].game.name if len(sl.pending) > 1 else None
-    return {"code": sl.lane.code, "game": sl.current.game.name, "end": sl.current.end, "next_game": nxt}
+    # Lo que empieza de verdad cuando acaba (con «juegos a la vez» puede ser de otro carril)
+    end = sl.current.end
+    upcoming = [
+        (code, si)
+        for code, lane in ((l.lane.code, l) for l in schedule.lanes)
+        for si in lane.pending
+        if si.start and si.start >= end and si is not sl.current
+    ]
+    next_up = None
+    if upcoming:
+        code, si = min(upcoming, key=lambda cs: (cs[1].start, cs[0]))
+        next_up = {
+            "code": code,
+            "game": si.game.name,
+            "game_id": si.game.id,
+            "subgenre": si.subgenre.label if si.subgenre else None,
+            "hours": round(si.remaining_hours, 1) if si.remaining_hours is not None else None,
+            "start": si.start,
+            "end": si.end,
+        }
+    return {"code": sl.lane.code, "game": sl.current.game.name, "end": end, "next_game": nxt, "next_up": next_up}

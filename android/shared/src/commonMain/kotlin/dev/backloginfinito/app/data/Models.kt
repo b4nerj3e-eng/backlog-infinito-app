@@ -66,6 +66,18 @@ data class NextToFinish(
   val game: String,
   val end: String? = null,
   @SerialName("next_game") val nextGame: String? = null,
+  @SerialName("next_up") val nextUp: NextUp? = null,
+)
+
+@Serializable
+data class NextUp(
+  val code: String,
+  val game: String,
+  @SerialName("game_id") val gameId: Int? = null,
+  val subgenre: String? = null,
+  val hours: Double? = null,
+  val start: String? = null,
+  val end: String? = null,
 )
 
 @Serializable
