@@ -938,12 +938,18 @@ private fun LevelCard(item: TrackerItem, color: Color, onLevel: (Int) -> Unit, o
           Spacer(Modifier.width(8.dp))
           FunChip(fun_)
         }
-        if (reached) {
-          Spacer(Modifier.width(8.dp))
-          Text(if (capped) "✓ ${item.closedLabel ?: "cerrada"}" else "✓ meta", color = Palette.good, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
       }
-      if (capped && item.goalLabel != null) Text(item.goalLabel, color = Palette.textMuted, fontSize = 12.sp)
+      // «Al máximo» / «Cerrada en 90» en su propia línea, para que el nombre no se corte
+      if (reached) {
+        Text(
+          if (capped) "✓ ${item.closedLabel ?: "cerrada"}" else "✓ meta",
+          color = Palette.good,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+        )
+      }
+      if (capped && item.goalLabel != null && !reached) Text(item.goalLabel, color = Palette.textMuted, fontSize = 12.sp)
       subtitle?.let { Text(it, color = Palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
       if (target != null && target > 0) {
         LinearProgressIndicator(
