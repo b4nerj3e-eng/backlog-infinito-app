@@ -61,6 +61,8 @@ object Palette {
 
   val background: Color get() = theme.background
   val surface: Color get() = if (translucent) theme.surface.copy(alpha = 0.72f) else theme.surface
+  /** Ventanas que suben desde abajo: siempre opacas, aunque haya imagen de fondo. */
+  val sheet: Color get() = theme.surface
   val surfaceHigh: Color get() = theme.surfaceHigh
   val outline: Color get() = theme.outline
 

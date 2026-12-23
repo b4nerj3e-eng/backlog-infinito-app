@@ -230,6 +230,13 @@ class Api(baseUrl: String, private val token: String) {
 
   suspend fun search(q: String): SearchOut = getJson("/api/search") { parameter("q", q) }
 
+  suspend fun addHints(igdbId: Int? = null, gameId: Int? = null, subgenreId: Int? = null): AddHints =
+    getJson("/api/add-hints") {
+      igdbId?.let { parameter("igdb_id", it) }
+      gameId?.let { parameter("game_id", it) }
+      subgenreId?.let { parameter("subgenre_id", it) }
+    }
+
   suspend fun discover(): DiscoverOut = getJson("/api/discover")
 
   // Ajustes, subgéneros y listas

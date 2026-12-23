@@ -63,7 +63,7 @@ fun RematchSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail) 
     }
   }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.surface) {
+  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.sheet) {
     Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text("Corregir juego", style = MaterialTheme.typography.titleMedium)
       Text(

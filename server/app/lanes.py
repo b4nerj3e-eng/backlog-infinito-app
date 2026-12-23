@@ -10,8 +10,9 @@ carriles sale la regla del Excel: cada carril avanza a horas_al_día / carriles.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
+from types import SimpleNamespace
 from typing import Optional
 
 from sqlmodel import Session, select
@@ -62,6 +63,7 @@ class Schedule:
     hours_per_day: float
     today: date
     parallel: int = 0  # juegos a la vez; 0 = todos los carriles
+    active_ids: set[int] = field(default_factory=set)  # marcados «Jugando ahora»
 
     @property
     def slots(self) -> int:
@@ -116,7 +118,7 @@ def build_schedule(
 ) -> Schedule:
     today = today or date.today()
     lanes = session.exec(select(Lane).order_by(Lane.position, Lane.code)).all()
-    schedule = Schedule(lanes=[], hours_per_day=hours_per_day, today=today, parallel=parallel)
+    schedule = Schedule(lanes=[], hours_per_day=hours_per_day, today=today, parallel=parallel, active_ids=set(active_ids or []))
 
     for lane in lanes:
         sl = ScheduledLane(lane=lane)
@@ -142,7 +144,7 @@ def build_schedule(
             sl.items.append(si)
         schedule.lanes.append(sl)
 
-    _simulate(schedule, set(active_ids or []))
+    _simulate(schedule, schedule.active_ids)
     return schedule
 
 
@@ -258,6 +260,73 @@ def suggestions_for_lane(
         )
     )
     return out[:limit]
+
+
+@dataclass
+class LaneFit:
+    """Cómo encajaría un juego nuevo al final de la cola de un carril."""
+
+    lane: Lane
+    hours: float  # lo que queda por jugar en el carril antes de que le toque
+    clash_hours: float = 0.0  # lo que esperaría (o coincidiría) por repetir subgénero con otro carril
+
+    @property
+    def cost(self) -> float:
+        return self.hours + self.clash_hours
+
+
+# Duración supuesta de los juegos sin horas todavía, solo para comparar carriles
+UNKNOWN_HOURS = 30.0
+
+
+def lane_fits(
+    schedule: Schedule, family: Optional[str], hours: Optional[float] = None, game_id: Optional[int] = None
+) -> list[LaneFit]:
+    """Todos los carriles, del que mejor le viene a un juego nuevo al que peor.
+
+    Cuentan las horas pendientes de cada carril y, simulando la cola con el juego puesto al final, lo que tendría
+    que esperar (o lo que coincidiría) por haber otro del mismo subgénero en marcha en otro carril.
+    `game_id`: si el juego ya está en un carril, no se cuenta a sí mismo.
+    """
+    lanes = [replace(sl, items=[si for si in sl.items if si.item.done or si.game.id != game_id]) for sl in schedule.lanes]
+
+    def trial(target: int, fam: Optional[str]) -> tuple[ScheduledItem, Schedule]:
+        new = ScheduledItem(
+            item=SimpleNamespace(id=None, done=False, done_at=None),
+            game=SimpleNamespace(id=None, name=""),
+            entry=None,
+            subgenre=SimpleNamespace(family=fam) if fam else None,
+            total_hours=hours or UNKNOWN_HOURS,
+            remaining_hours=hours or UNKNOWN_HOURS,
+        )
+        copies = [replace(sl, items=[replace(si, start=None, end=None) for si in sl.items]) for sl in lanes]
+        copies[target].items.append(new)
+        sim = replace(schedule, lanes=copies)
+        _simulate(sim, schedule.active_ids)
+        return new, sim
+
+    fits = []
+    for i, sl in enumerate(lanes):
+        load = sum(UNKNOWN_HOURS if si.remaining_hours is None else si.remaining_hours for si in sl.pending)
+        fit = LaneFit(lane=sl.lane, hours=load)
+        if family and schedule.hours_per_day > 0:
+            new, sim = trial(i, family)
+            free, _ = trial(i, None)
+            wait = (new.start - free.start).days if new.start and free.start else 0
+            shared = max(
+                (
+                    (min(new.end, si.end) - max(new.start, si.start)).days
+                    for j, other in enumerate(sim.lanes)
+                    if j != i
+                    for si in other.pending
+                    if si.subgenre and si.subgenre.family == family and _overlap(new, si)
+                ),
+                default=0,
+            )
+            # Mientras espera, todas las horas del día van a los otros juegos; si coinciden, solo su parte
+            fit.clash_hours = max(wait, 0) * schedule.hours_per_day + shared * schedule.speed
+        fits.append(fit)
+    return sorted(fits, key=lambda f: (round(f.cost, 1), f.clash_hours, f.lane.position, f.lane.code))
 
 
 def _overlap(a: ScheduledItem, b: ScheduledItem) -> bool:
