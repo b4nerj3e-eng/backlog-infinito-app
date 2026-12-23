@@ -82,6 +82,16 @@ def suggest_order(rows: list[dict]) -> list[dict]:
     return out
 
 
+def _item_named(items: list[TrackerItem], text: Optional[str]) -> Optional[TrackerItem]:
+    """El personaje que nombra un texto: «Sacerdote humano (Sanasana)» -> «SanaSana Culorana»."""
+    n = _norm(text)
+    for i in items:
+        first = _norm(i.name).split(" ")[0]
+        if first and re.search(rf"\b{re.escape(first)}\b", n):
+            return i
+    return None
+
+
 def plan_out(session: Session, tracker: Tracker) -> Optional[dict]:
     phases = session.exec(
         select(PlanPhase).where(PlanPhase.tracker_id == tracker.id).order_by(PlanPhase.number, PlanPhase.id)
@@ -90,6 +100,14 @@ def plan_out(session: Session, tracker: Tracker) -> Optional[dict]:
     if not phases and not steps:
         return None
     items = _items(session, tracker.id)
+    # Con paso a paso manda su orden: cada personaje va por su primer paso sin hacer
+    nxt = next((s for s in steps if not s.done), None)
+    next_item = _item_named(list(items.values()), nxt.who) if nxt else None
+    first_step: dict[int, PlanStep] = {}
+    for s in steps:
+        who = _item_named(list(items.values()), s.who) if not s.done else None
+        if who:
+            first_step.setdefault(who.id, s)
     blocks: dict[str, list[dict]] = {}
     for ph in phases:
         targets = session.exec(select(PlanTarget).where(PlanTarget.phase_id == ph.id)).all()
@@ -120,6 +138,15 @@ def plan_out(session: Session, tracker: Tracker) -> Optional[dict]:
             auto = True
         rows.sort(key=lambda r: (r["done"], r["order"] is None, r["order"] or 0, r["level"] or 0, r["name"]))
         done = ph.done or all(r["done"] for r in rows)
+        if first_step and not done:
+            for r in rows:
+                step = first_step.get(r["item_id"])
+                r["next"] = next_item is not None and r["item_id"] == next_item.id
+                # El número que se ve es el del paso, igual que en la lista de pasos
+                r["order"] = step.number if step and (r["next"] or not r["done"]) else None
+                r["step_text"] = step.text if step and r["next"] else None
+            # Orden estable: los que no tienen paso conservan el suyo
+            rows.sort(key=lambda r: (not r["next"], r["done"], r["order"] is None, r["order"] or 0))
         # Las fases van seguidas (1, 2… 12) aunque en el Excel estén en bloques de 6 lado a lado
         blocks.setdefault("", []).append(
             {
@@ -138,13 +165,13 @@ def plan_out(session: Session, tracker: Tracker) -> Optional[dict]:
     for name, phs in blocks.items():
         current = next((p for p in phs if not p["done"]), None)
         out_blocks.append({"name": name or None, "current": current["id"] if current else None, "phases": phs})
-    nxt = next((s for s in steps if not s.done), None)
     return {
         "blocks": out_blocks,
         "steps": [
             {"id": s.id, "number": s.number, "phase": s.phase, "who": s.who, "text": s.text, "done": s.done} for s in steps
         ],
         "next_step": nxt.id if nxt else None,
+        "next_item": next_item.id if next_item else None,
         "steps_done": sum(1 for s in steps if s.done),
     }
 
@@ -254,21 +281,13 @@ def import_wow_plan(session: Session, wb) -> dict:
         raise ValueError("No tienes el seguimiento de WoW Forever en Relleno (importa antes el Excel de objetivos).")
     items = list(_items(session, tracker.id).values())
 
-    def item_for(text: str) -> Optional[TrackerItem]:
-        n = _norm(text)
-        for i in items:
-            first = _norm(i.name).split(" ")[0]
-            if first and re.search(rf"\b{re.escape(first)}\b", n):
-                return i
-        return None
-
     report = {"levels": 0, "phases": 0, "steps": 0}
     if "Rotación" in wb.sheetnames:
         ws = wb["Rotación"]
         for row in ws.iter_rows(values_only=True):
             texts = [_text(v) for v in row]
             if len(texts) > 9 and texts[0].isdigit() and texts[4].isdigit():
-                item = item_for(texts[9])
+                item = _item_named(items, texts[9])
                 if item:
                     lvl = int(texts[4])
                     if lvl > (item.level or 0):

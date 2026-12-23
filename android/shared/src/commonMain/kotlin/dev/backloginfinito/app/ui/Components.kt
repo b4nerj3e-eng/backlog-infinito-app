@@ -187,7 +187,7 @@ fun Pill(text: String, color: Color = Palette.textMuted, background: Color = Pal
 
 /** Chip de elegir: del color de la pestaña si está marcado, translúcido y sin borde si no. */
 @Composable
-fun SoftChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, leadingIcon: @Composable (() -> Unit)? = null) {
+fun SoftChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, leadingIcon: @Composable (() -> Unit)? = null, color: Color = Palette.pick) {
   FilterChip(
     selected = selected,
     onClick = onClick,
@@ -198,7 +198,7 @@ fun SoftChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Un
     colors =
       FilterChipDefaults.filterChipColors(
         containerColor = Palette.glass,
-        selectedContainerColor = Palette.pick,
+        selectedContainerColor = color,
         selectedLabelColor = Palette.background,
         labelColor = Palette.text,
       ),

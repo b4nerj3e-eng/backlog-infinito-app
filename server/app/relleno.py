@@ -151,7 +151,10 @@ def tracker_out(session: Session, tracker: Tracker, with_items: bool = False) ->
     from .plans import plan_out
 
     plan = plan_out(session, tracker)
-    if plan:
+    by_step = next((i for i in items if plan and i.id == plan["next_item"]), None)
+    if by_step:
+        nxt = by_step  # el paso a paso decide a quién le toca
+    elif plan:
         for block in plan["blocks"]:
             phase = next((p for p in block["phases"] if p["id"] == block["current"]), None)
             first = next((t for t in phase["targets"] if not t["done"]), None) if phase else None
@@ -159,6 +162,7 @@ def tracker_out(session: Session, tracker: Tracker, with_items: bool = False) ->
             if pick:
                 nxt = pick
                 break
+    by_steps = bool(plan and plan["steps"])
     out = {
         "id": tracker.id,
         "title": tracker.title or (game.name if game else ""),
@@ -169,8 +173,10 @@ def tracker_out(session: Session, tracker: Tracker, with_items: bool = False) ->
         "archived": tracker.archived,
         "position": tracker.position,
         "game": game_card(session, game) if game else None,
-        "done": done,
-        "total": len(counted),
+        # Con paso a paso (WoW Forever) el avance son los pasos: los personajes no tienen meta propia
+        "done": plan["steps_done"] if by_steps else done,
+        "total": len(plan["steps"]) if by_steps else len(counted),
+        "unit": "pasos" if by_steps else None,
         "level_cap": tracker.level_cap,
         "next": item_out(nxt, goals) if nxt else None,
     }
