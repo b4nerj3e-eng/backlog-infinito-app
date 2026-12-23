@@ -466,6 +466,8 @@ data class Tracker(
   val game: GameCard? = null,
   val done: Int = 0,
   val total: Int = 0,
+  /** Qué cuentan done y total si no son los elementos: «pasos». */
+  val unit: String? = null,
   val next: TrackerItem? = null,
   val items: List<TrackerItem> = emptyList(),
   /** Datos de la API del juego (FF14, GW2, WoW), si está conectado. */
@@ -485,6 +487,9 @@ data class PlanTargetOut(
   val target: Int? = null,
   val order: Int? = null,
   val done: Boolean = false,
+  /** Le toca según el paso a paso (aunque ya haya llegado a la meta de la fase). */
+  val next: Boolean = false,
+  @SerialName("step_text") val stepText: String? = null,
 )
 
 @Serializable

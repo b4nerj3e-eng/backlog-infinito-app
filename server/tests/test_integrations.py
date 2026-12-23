@@ -160,6 +160,41 @@ def test_plan_import_and_steps(client):
     assert plan["next_step"] is None and plan["steps_done"] == 2
 
 
+def test_plan_order_follows_steps(client):
+    """Las fases van en el orden del paso a paso, no en el de la lista de personajes."""
+    from sqlmodel import Session
+
+    from app import db
+    from app.models import PlanPhase, PlanStep, PlanTarget
+
+    gid = client.post("/api/games", json={"name": "World of Warcraft: Forever", "in_collection": True}).json()["id"]
+    tid = client.post("/api/trackers", json={"game_id": gid, "kind": "levels"}).json()["id"]
+    for name, lvl in (("Cromn Cruach", 28), ("Elfulgencia Birlabolsas", 6), ("SanaSana Culorana", 6), ("Azrik Niflheim", 6)):
+        items = client.post(f"/api/trackers/{tid}/items", json={"name": name, "level": lvl}).json()["items"]
+    with Session(db.get_engine()) as s:
+        ph = PlanPhase(tracker_id=tid, number=1, title="Fase 1", target=10)
+        s.add(ph)
+        s.commit()
+        for n, i in enumerate(items, start=1):
+            s.add(PlanTarget(phase_id=ph.id, item_id=i["id"], order=n))
+        for n, who in enumerate(("Mago (Azrik)", "Sacerdote (Sanasana)", "Paladín (Cromn)", "Pícara (Elfulgencia)", "Brujo (Azrik)"), start=11):
+            s.add(PlanStep(tracker_id=tid, number=n, who=who, text="Un nivel", done=n == 11))
+        s.commit()
+
+    def check(first, order):
+        t = client.get(f"/api/trackers/{tid}").json()
+        rows = t["plan"]["blocks"][0]["phases"][0]["targets"]
+        assert [(r["name"].split()[0], r["order"]) for r in rows] == order
+        assert t["unit"] == "pasos" and t["total"] == 5 and t["done"] == t["plan"]["steps_done"] > 0
+        assert rows[0]["next"] and t["next"]["name"].startswith(first)
+        return t["plan"]["next_step"]
+
+    step = check("SanaSana", [("SanaSana", 12), ("Elfulgencia", 14), ("Azrik", 15), ("Cromn", None)])
+    client.patch(f"/api/plan-steps/{step}", json={"done": True})
+    # Le toca aunque ya haya pasado la meta de la fase
+    check("Cromn", [("Cromn", 13), ("Elfulgencia", 14), ("Azrik", 15), ("SanaSana", None)])
+
+
 def test_sync_warframe(client, monkeypatch):
     tid = _tracker(client, "Warframe", "checklist", [{"name": "Capítulo 2"}])
     seen = {}
