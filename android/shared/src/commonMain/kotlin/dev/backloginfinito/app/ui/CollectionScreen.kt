@@ -184,7 +184,7 @@ fun CollectionScreen() {
           LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
           Row(
             Modifier.fillMaxWidth().padding(bottom = 6.dp).height(46.dp).clip(RoundedCornerShape(50))
-              .background(Palette.glass).padding(horizontal = 16.dp),
+              .background(Palette.field).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(

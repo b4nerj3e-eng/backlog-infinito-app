@@ -59,7 +59,7 @@ private fun DiscoverRow(section: DiscoverSection, onPick: (DiscoverItem) -> Unit
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Column(Modifier.padding(horizontal = 20.dp)) {
       Text(section.title, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Palette.text)
-      section.subtitle?.let { Text(it, color = Palette.textQuiet, fontSize = 12.sp) }
+      section.subtitle?.let { Text(it, color = Color(0xFFD0D3D9), fontSize = 12.sp) }
     }
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       items(section.items, key = { it.igdbId }) { item ->
@@ -117,7 +117,7 @@ private fun CoverCard(item: DiscoverItem, showDate: Boolean, onClick: () -> Unit
       }
       StateBadge(item, Modifier.align(Alignment.TopEnd).padding(6.dp))
     }
-    Text(item.name, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Palette.text)
+    Text(item.name, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Palette.text)
     val sub =
       when {
         item.price != null -> priceText(item.price, item.currency) + if (item.atLow) " · mínimo" else ""
@@ -125,7 +125,7 @@ private fun CoverCard(item: DiscoverItem, showDate: Boolean, onClick: () -> Unit
         item.hltbMain != null -> "HLTB ${fmtHours(item.hltbMain)}"
         else -> year(item.releaseDate).ifBlank { null }
       }
-    sub?.let { Text(it, fontSize = 11.5.sp, color = if (item.atLow) Palette.good else Palette.textMuted, maxLines = 1) }
+    sub?.let { Text(it, fontSize = 12.5.sp, lineHeight = 15.sp, color = if (item.atLow) Palette.good else Color(0xFFD0D3D9), maxLines = 1) }
   }
 }
 

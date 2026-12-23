@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -1040,16 +1041,23 @@ private fun ProfileCard(p: GameProfile) {
     }
     if (p.bars.isNotEmpty()) {
       val bars = if (showAll) p.bars else p.bars.filter { !it.group.startsWith("DoH") }
-      FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        bars.forEach { b ->
-          Column(Modifier.width(96.dp)) {
-            Row {
-              Text(b.name, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-              Text("${b.level}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-            }
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Palette.surfaceHigh)) {
-              val pr = (b.progress ?: if (b.level >= 100) 1.0 else 0.0).toFloat().coerceIn(0f, 1f)
-              Box(Modifier.fillMaxWidth(pr).height(4.dp).background(if (b.group.startsWith("DoH")) Color(0xFFE0B252) else Palette.accent))
+      // 3 columnas como mínimo, repartidas por todo el ancho
+      BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = ((maxWidth + 10.dp) / 120.dp).toInt().coerceAtLeast(3)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          bars.chunked(cols).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              row.forEach { b ->
+                Column(Modifier.weight(1f)) {
+                  Row {
+                    Text(b.name, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text("${b.level}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                  }
+                  val pr = (b.progress ?: if (b.level >= 100) 1.0 else 0.0).toFloat().coerceIn(0f, 1f)
+                  ProgressLine(pr, if (b.group.startsWith("DoH")) Color(0xFFE0B252) else Palette.accent, height = 4.dp)
+                }
+              }
+              repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
             }
           }
         }

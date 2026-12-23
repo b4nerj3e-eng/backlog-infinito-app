@@ -30,6 +30,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -94,6 +96,18 @@ fun SearchScreen() {
       placeholder = { Text("Busca un juego") },
       singleLine = true,
       shape = RoundedCornerShape(50),
+      colors =
+        OutlinedTextFieldDefaults.colors(
+          unfocusedContainerColor = Palette.field,
+          focusedContainerColor = Palette.field,
+          unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+          focusedBorderColor = Palette.pick,
+          cursorColor = Palette.pick,
+          unfocusedPlaceholderColor = Color(0xFFD0D3D9),
+          focusedPlaceholderColor = Color(0xFFD0D3D9),
+          unfocusedLeadingIconColor = Palette.pick,
+          focusedLeadingIconColor = Palette.pick,
+        ),
       modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
     )
     if (query.trim().length >= 2) {

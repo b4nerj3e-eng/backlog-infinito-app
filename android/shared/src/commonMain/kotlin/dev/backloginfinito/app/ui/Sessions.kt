@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -280,15 +283,24 @@ fun YearsCard() {
         SoftChip(selected = !covers, onClick = { covers = false; app.prefs.yearCovers = false }, label = { Text("Lista") })
       }
       if (covers) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          d.games.forEach { g ->
-            Column(
-              Modifier.width(92.dp).clip(RoundedCornerShape(8.dp)).clickable { app.openGame(g.id) },
-              verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-              Cover(g.coverUrl, g.name, Modifier.width(92.dp).height(123.dp), corner = 8.dp, showName = false)
-              Text(g.name, fontSize = 11.5.sp, lineHeight = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-              g.myRating?.let { Text("$it/10", color = Palette.textMuted, fontSize = 11.sp) }
+        // Siempre a todo el ancho: 3 columnas en el móvil y más si caben
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+          val cols = ((maxWidth + 10.dp) / 130.dp).toInt().coerceAtLeast(3)
+          Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            d.games.chunked(cols).forEach { row ->
+              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { g ->
+                  Column(
+                    Modifier.weight(1f).clickable { app.openGame(g.id) },
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Cover(g.coverUrl, g.name, Modifier.fillMaxWidth().aspectRatio(3f / 4f), corner = 12.dp, showName = false)
+                    Text(g.name, fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    g.myRating?.let { Text("$it/10", color = Palette.textMuted, fontSize = 12.sp, lineHeight = 15.sp) }
+                  }
+                }
+                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+              }
             }
           }
         }

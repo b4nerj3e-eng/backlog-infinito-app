@@ -73,6 +73,8 @@ object Palette {
 
   /** Relleno suave para botones y píldoras: deja ver lo que hay detrás. */
   val glass: Color get() = lerp(Color.White, pick, 0.35f).copy(alpha = 0.17f)
+  /** Fondo de los campos de búsqueda: casi opaco, para leerlos bien sobre la imagen. */
+  val field: Color get() = theme.surfaceHigh.copy(alpha = 0.92f)
   val track: Color get() = Color.White.copy(alpha = 0.14f)
   val text = Color(0xFFF1F1EE)
   val textMuted = Color(0xFFBCC1CB)
