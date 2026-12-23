@@ -74,12 +74,12 @@ import dev.backloginfinito.app.data.LanesOut
 @Composable
 fun LanesScreen() {
   val app = LocalApp.current
-  val data = rememberLoad { app.api.lanes() }
+  val data = rememberLoad(cache = "lanes") { app.api.lanes() }
   var finishing by remember { mutableStateOf<GameCard?>(null) }
   var suggestLane by remember { mutableStateOf<String?>(null) }
   var justFinished by remember { mutableStateOf<String?>(null) }
-  val storeGames = rememberLoad { app.api.newStoreGames() }
-  val alerts = rememberLoad { runCatching { app.api.alerts() }.getOrDefault(emptyList()) }
+  val storeGames = rememberLoad(cache = "store-games") { app.api.newStoreGames() }
+  val alerts = rememberLoad(cache = "alerts") { runCatching { app.api.alerts() }.getOrDefault(emptyList()) }
   var storeSheet by remember { mutableStateOf(false) }
 
   var layout by remember { mutableStateOf(app.prefs.lanesLayout) }

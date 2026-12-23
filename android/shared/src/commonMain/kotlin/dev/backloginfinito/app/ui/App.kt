@@ -81,6 +81,44 @@ class AppState(
   /** Imagen del juego en marcha: en Carriles tiñe el fondo con sus colores, difuminada. */
   var ambientUrl by mutableStateOf<String?>(null)
 
+  val cache = LoadCache()
+  private var staleJob: kotlinx.coroutines.Job? = null
+
+  /** Avisa una sola vez de que lo que se ve es lo último cargado, aunque fallen varias peticiones. */
+  fun staleNotice() {
+    if (staleJob?.isActive == true) return
+    staleJob = scope.launch { snackbar.showSnackbar("No se pudo actualizar: ves lo último que se cargó") }
+  }
+
+  /** Pide por adelantado lo que enseñan las demás pestañas, para que se abran ya pintadas. */
+  suspend fun preload() {
+    suspend fun load(vararg key: Any?, call: suspend () -> Any?) {
+      if (key.toList() in cache) return
+      try {
+        val value = call()
+        if (key.toList() !in cache) cache[key.toList()] = value
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // Ya se pedirá al abrir la pestaña
+      }
+    }
+    val (group, sort, desc) = prefs.collectionOrder("pending")
+    load("games", "pending", null, group, sort, desc, "", prefs.showFinished) { api.games("pending", null, group, sort, desc) }
+    load("lists") { api.lists() }
+    load("relleno") { api.relleno() }
+    load("stats") { api.stats() }
+    load("releases") { api.wishlistReleases(30) }
+    load("sessions-summary") { api.sessionsSummary() }
+    load("years") { api.years() }
+    @Suppress("UNCHECKED_CAST")
+    (cache[listOf("years")] as List<dev.backloginfinito.app.data.YearSummary>?)
+      ?.firstOrNull { it.finished > 0 || it.sessionHours > 0 }
+      ?.let { y -> load("year", y.year) { api.year(y.year) } }
+    load("reserva") { api.reservaStale() }
+    load("discover") { api.discover() }
+  }
+
   fun openGame(id: Int) = stack.add(id)
 
   /** Listas filtradas abiertas en la pila: ids negativos (los positivos son juegos). */
@@ -174,6 +212,12 @@ fun BacklogApp() {
     val app = remember(api) { AppState(api, prefs, scope, snackbar) }
 
     CompositionLocalProvider(LocalApp provides app) {
+      LaunchedEffect(app) {
+        kotlinx.coroutines.delay(1200) // primero, la pantalla que se está viendo
+        app.preload()
+      }
+      // Cada pestaña recuerda por dónde ibas al volver a ella
+      val tabStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
       val shared = dev.backloginfinito.app.platform.SharedSearch.text
       LaunchedEffect(shared) {
         if (shared != null) {
@@ -226,19 +270,21 @@ fun BacklogApp() {
                 val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 CompositionLocalProvider(LocalBottomSpace provides systemBottom + if (wide) 24.dp else NAV_HEIGHT + 32.dp) {
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                  when (app.tab) {
-                    0 -> LanesScreen()
-                    1 -> CollectionScreen()
-                    2 -> RellenoScreen()
-                    3 -> SearchScreen()
-                    4 -> StatsScreen()
-                    else ->
-                      SettingsScreen(
-                        onDisconnect = {
-                          prefs.token = ""
-                          configured = false
-                        }
-                      )
+                  tabStates.SaveableStateProvider(app.tab) {
+                    when (app.tab) {
+                      0 -> LanesScreen()
+                      1 -> CollectionScreen()
+                      2 -> RellenoScreen()
+                      3 -> SearchScreen()
+                      4 -> StatsScreen()
+                      else ->
+                        SettingsScreen(
+                          onDisconnect = {
+                            prefs.token = ""
+                            configured = false
+                          }
+                        )
+                    }
                   }
                 }
                 }

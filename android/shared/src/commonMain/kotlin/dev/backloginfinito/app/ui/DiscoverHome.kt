@@ -36,10 +36,10 @@ import dev.backloginfinito.app.data.DiscoverSection
 @Composable
 fun DiscoverHome(onPick: (DiscoverItem) -> Unit) {
   val app = LocalApp.current
-  val data = rememberLoad { app.api.discover() }
+  val data = rememberLoad(cache = "discover") { app.api.discover() }
   val out = data.value
   when {
-    data.errorMessage != null -> ErrorBox(data.errorMessage!!, onRetry = { data.reload() })
+    out == null && data.errorMessage != null -> ErrorBox(data.errorMessage!!, onRetry = { data.reload() })
     out == null -> Text("Cargando novedades…", color = Palette.textMuted, modifier = Modifier.padding(20.dp))
     out.sections.isEmpty() ->
       Text(

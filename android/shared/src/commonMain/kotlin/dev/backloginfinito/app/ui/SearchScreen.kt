@@ -53,7 +53,11 @@ import kotlinx.coroutines.delay
 fun SearchScreen() {
   val app = LocalApp.current
   var query by rememberSaveable { mutableStateOf("") }
-  var results by remember { mutableStateOf<List<SearchResult>?>(null) }
+  // Al volver a la pestaña con una búsqueda escrita, sus resultados siguen ahí
+  var results by remember {
+    @Suppress("UNCHECKED_CAST")
+    mutableStateOf(app.cache[listOf("search", query.trim())] as List<SearchResult>?)
+  }
   var error by remember { mutableStateOf<String?>(null) }
   var loading by remember { mutableStateOf(false) }
   var adding by remember { mutableStateOf<SearchResult?>(null) }
@@ -74,11 +78,12 @@ fun SearchScreen() {
       results = null
       return@LaunchedEffect
     }
+    if (searchTick == 0 && results != null && app.cache[listOf("search", q)] === results) return@LaunchedEffect
     delay(350) // espera a que se deje de escribir
     loading = true
     error = null
     try {
-      results = app.api.search(q).results
+      results = app.api.search(q).results.also { app.cache[listOf("search", q)] = it }
     } catch (e: Exception) {
       if (e is kotlinx.coroutines.CancellationException) throw e
       error = e.message

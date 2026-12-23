@@ -97,9 +97,9 @@ fun CollectionScreen() {
   var layout by remember { mutableStateOf(app.prefs.collectionLayout) }
   val isList = layout == "list" || layout == "detail"
 
-  val lists = rememberLoad { app.api.lists() }
+  val lists = rememberLoad(cache = "lists") { app.api.lists() }
   val showDeals = view == "wishlist" && listId == null
-  val deals = rememberLoad(showDeals) { if (showDeals) app.api.deals() else null }
+  val deals = rememberLoad(showDeals, cache = "deals") { if (showDeals) app.api.deals() else null }
   val dealById = deals.value?.games.orEmpty().associate { it.id to it.deal }
   // Buscador: con texto busca en toda la colección y la wishlist, sin mirar la vista elegida.
   var query by rememberSaveable { mutableStateOf("") }
@@ -123,7 +123,7 @@ fun CollectionScreen() {
   var showFinished by remember { mutableStateOf(app.prefs.showFinished) }
   val finishedToggle = listId == null && search.length < 2 && view == "all"
   val data =
-    rememberLoad(view, listId, group, sort, desc, search, showFinished) {
+    rememberLoad(view, listId, group, sort, desc, search, showFinished, cache = "games") {
       if (search.length >= 2) app.api.games("all", null, group, sort, desc, search)
       else app.api.games(view, listId, group, sort, desc, hideDone = finishedToggle && !showFinished)
     }

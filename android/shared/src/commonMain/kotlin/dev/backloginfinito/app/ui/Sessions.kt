@@ -202,7 +202,7 @@ fun PendingSessions() {
 @Composable
 fun SessionsStatsCard() {
   val app = LocalApp.current
-  val data = rememberLoad { app.api.sessionsSummary() }
+  val data = rememberLoad(cache = "sessions-summary") { app.api.sessionsSummary() }
   val s = data.value ?: return
   if (s.weeks.all { it.hours == 0.0 }) return
   StatCard("Sesiones", "Horas por semana (últimas 12)") {
@@ -239,14 +239,14 @@ fun SessionsStatsCard() {
 @Composable
 fun YearsCard() {
   val app = LocalApp.current
-  val years = rememberLoad { app.api.years() }
+  val years = rememberLoad(cache = "years") { app.api.years() }
   val list = years.value.orEmpty().filter { it.finished > 0 || it.sessionHours > 0 }
   if (list.isEmpty()) return
   var selected by remember { mutableStateOf<Int?>(null) }
   val year = selected ?: list.first().year
   val cur = list.firstOrNull { it.year == year } ?: return
   val prev = list.firstOrNull { it.year == year - 1 }
-  val detail = rememberLoad(year) { app.api.year(year) }
+  val detail = rememberLoad(year, cache = "year") { app.api.year(year) }
   StatCard("Tu año en juegos", null) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
       list.take(8).forEach { y -> SoftChip(selected = y.year == year, onClick = { selected = y.year }, label = { Text(y.year.toString()) }) }
@@ -326,9 +326,9 @@ fun YearsCard() {
 @Composable
 fun ReservaReviewCard() {
   val app = LocalApp.current
-  val data = rememberLoad { app.api.reservaStale() }
-  val lanes = rememberLoad { app.api.lanes() }
-  val lists = rememberLoad { app.api.lists() }
+  val data = rememberLoad(cache = "reserva") { app.api.reservaStale() }
+  val lanes = rememberLoad(cache = "lanes") { app.api.lanes() }
+  val lists = rememberLoad(cache = "lists") { app.api.lists() }
   val rows = data.value.orEmpty()
   if (rows.isEmpty()) return
   var expanded by remember { mutableStateOf(false) }
@@ -375,7 +375,7 @@ fun ReservaReviewCard() {
 @Composable
 fun ReleasesCard() {
   val app = LocalApp.current
-  val data = rememberLoad { app.api.wishlistReleases(30) }
+  val data = rememberLoad(cache = "releases") { app.api.wishlistReleases(30) }
   val rows = data.value.orEmpty()
   if (rows.isEmpty()) return
   StatCard("Sale pronto de tu wishlist", null) {

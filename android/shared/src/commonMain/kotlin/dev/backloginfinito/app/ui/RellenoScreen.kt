@@ -1,7 +1,6 @@
 package dev.backloginfinito.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -32,6 +31,8 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Block
@@ -41,10 +42,8 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.Button
@@ -153,7 +152,7 @@ private fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit
 @Composable
 private fun RellenoList(header: @Composable () -> Unit, onOpen: (Int) -> Unit) {
   val app = LocalApp.current
-  val data = rememberLoad { app.api.relleno() }
+  val data = rememberLoad(cache = "relleno") { app.api.relleno() }
   var rotationDialog by remember { mutableStateOf(false) }
   var showPaused by remember { mutableStateOf(false) }
   var showUntracked by remember { mutableStateOf(false) }
@@ -408,7 +407,7 @@ private fun RotationSheet(out: RellenoOut, onDismiss: () -> Unit, onSaved: () ->
 @Composable
 private fun TrackerSheet(id: Int, onDismiss: () -> Unit) {
   val app = LocalApp.current
-  val data = rememberLoad(id) { app.api.tracker(id) }
+  val data = rememberLoad(id, cache = "tracker") { app.api.tracker(id) }
   var editing by remember { mutableStateOf(false) }
   var editItem by remember { mutableStateOf<TrackerItem?>(null) }
   fun update(block: suspend () -> Tracker) = app.run { data.set(block()) }
@@ -420,29 +419,21 @@ private fun TrackerSheet(id: Int, onDismiss: () -> Unit) {
     },
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     containerColor = Palette.background,
+    dragHandle = null,
   ) {
     val t = data.value
     if (t == null) {
       if (data.errorMessage != null) ErrorBox(data.errorMessage!!, onRetry = { data.reload() }) else Loading()
       return@ModalBottomSheet
     }
-    LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.92f), contentPadding = PaddingValues(bottom = 32.dp)) {
+    val color = colorFor(t.title)
+    LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.94f), contentPadding = PaddingValues(bottom = 32.dp)) {
       item {
-        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-          Column(Modifier.weight(1f)) {
-            Text(t.title, style = MaterialTheme.typography.titleLarge)
-            Text(
-              listOfNotNull(
-                  "${t.done} de ${t.total} hechos",
-                  t.rotationWeek?.let { "semana $it" },
-                  t.dailyGoal?.let { "cada día: $it" },
-                )
-                .joinToString(" · "),
-              color = Palette.textMuted,
-              fontSize = 12.5.sp,
-            )
-          }
-          TextButton(onClick = {
+        TrackerHeader(
+          t,
+          color,
+          onEdit = { editing = true },
+          onPause = {
             app.run {
               val out = app.api.patchTracker(t.id, buildJsonObject { put("archived", !t.archived) })
               app.toast(
@@ -455,18 +446,18 @@ private fun TrackerSheet(id: Int, onDismiss: () -> Unit) {
               app.changed()
               onDismiss()
             }
-          }) { Text(if (t.archived) "Reanudar" else "Pausar") }
-          IconButton(onClick = { editing = true }) { Icon(Icons.Outlined.Edit, contentDescription = "Editar seguimiento") }
-        }
-        t.notes?.let { Text(it, color = Palette.textMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
-        t.profile?.let { ProfileCard(it) }
-        t.plan?.let { plan -> PlanCard(plan, update = { block -> update(block) }) }
+          },
+        )
+        t.notes?.let { Text(it, color = Palette.textMuted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
+        t.profile?.let { ProfileCard(it, color) }
+        t.plan?.let { plan -> PlanCard(plan, color, update = { block -> update(block) }) }
         Text(
           if (t.kind == "levels") "Toca − / + para cambiar el nivel. Mantén pulsado para editar."
           else "Toca para cambiar el estado (pendiente → en curso → hecho). Mantén pulsado para editar.",
           color = Palette.textQuiet,
-          fontSize = 11.5.sp,
-          modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+          fontSize = 12.5.sp,
+          lineHeight = 16.sp,
+          modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp),
         )
       }
       var lastSection: String? = null
@@ -564,6 +555,61 @@ private fun TrackerSheet(id: Int, onDismiss: () -> Unit) {
   }
 }
 
+/** Cabecera de la ficha: la imagen del juego fundida con el fondo, su portada y lo que llevas. */
+@Composable
+private fun TrackerHeader(t: Tracker, color: Color, onEdit: () -> Unit, onPause: () -> Unit) {
+  Box(Modifier.fillMaxWidth()) {
+    (t.game?.backgroundUrl ?: t.game?.coverUrl)?.let { url ->
+      coil3.compose.AsyncImage(
+        url,
+        contentDescription = null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = Modifier.fillMaxWidth().height(230.dp),
+      )
+    }
+    Box(
+      Modifier.fillMaxWidth().height(231.dp).background(
+        Brush.verticalGradient(
+          0f to Palette.background.copy(alpha = 0.35f),
+          0.35f to Palette.background.copy(alpha = 0.2f),
+          0.7f to Palette.background.copy(alpha = 0.78f),
+          1f to Palette.background,
+        )
+      )
+    )
+    Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.6f)))
+    val overImage = Palette.background.copy(alpha = 0.6f)
+    Row(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      RoundButton(
+        if (t.archived) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+        if (t.archived) "Reanudar" else "Pausar",
+        onPause,
+        background = overImage,
+      )
+      RoundButton(Icons.Outlined.Edit, "Editar seguimiento", onEdit, background = overImage)
+    }
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 112.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+      Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Cover(t.game?.coverUrl, t.title, Modifier.width(90.dp).height(120.dp), corner = 16.dp, showName = false)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(t.title, style = MaterialTheme.typography.headlineSmall)
+          t.dailyGoal?.let { Text("Cada día: $it", color = color, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium) }
+        }
+      }
+      if (t.total > 0) {
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+          Row(verticalAlignment = Alignment.Bottom) {
+            Text("${t.done}", fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 28.sp)
+            Text(" de ${t.total} hechos", color = Color(0xFFD0D3D9), fontSize = 15.sp, modifier = Modifier.weight(1f).padding(bottom = 2.dp))
+            t.rotationWeek?.let { Text("Semana $it", color = Color(0xFFD0D3D9), fontSize = 14.sp, modifier = Modifier.padding(bottom = 2.dp)) }
+          }
+          ProgressLine(t.done.toFloat() / t.total, color)
+        }
+      }
+    }
+  }
+}
+
 private fun statusColor(status: String): Color =
   when (status) {
     "hecho" -> Color(0xFF5CC8A8)
@@ -592,19 +638,20 @@ private fun ItemRow(item: TrackerItem, levels: Boolean, onCycle: () -> Unit, onL
         },
         contentDescription = item.status,
         tint = statusColor(item.status),
-        modifier = Modifier.size(22.dp),
+        modifier = Modifier.size(24.dp),
       )
-      Spacer(Modifier.width(12.dp))
+      Spacer(Modifier.width(14.dp))
     }
     Column(Modifier.weight(1f)) {
       Text(
         item.name,
-        fontSize = 14.sp,
+        fontSize = 15.5.sp,
+        lineHeight = 19.sp,
         fontWeight = if (item.status == "en_curso") FontWeight.SemiBold else FontWeight.Normal,
         color = if (done) Palette.textMuted else Palette.text,
         textDecoration = if (item.status == "descartado") TextDecoration.LineThrough else null,
       )
-      item.note?.let { Text(it, color = Palette.textQuiet, fontSize = 12.sp) }
+      item.note?.let { Text(it, color = Palette.textQuiet, fontSize = 13.sp, lineHeight = 16.sp) }
     }
     if (levels) {
       SmallRoundButton(Icons.Outlined.Remove, "Bajar nivel") { onLevel(-1) }
@@ -629,7 +676,7 @@ private fun SmallRoundButton(
   onClick: () -> Unit,
 ) {
   Box(
-    Modifier.size(32.dp).clip(RoundedCornerShape(50)).background(Palette.surfaceHigh).clickable(enabled = enabled, onClick = onClick),
+    Modifier.size(36.dp).clip(RoundedCornerShape(50)).background(Palette.glass).clickable(enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
   ) {
     Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp), tint = if (enabled) Palette.text else Palette.textQuiet.copy(alpha = 0.4f))
@@ -642,8 +689,18 @@ private fun AddItemRow(levels: Boolean, lastSection: String?, onAdd: (NewTracker
   var section by remember(lastSection) { mutableStateOf(lastSection.orEmpty()) }
   var level by remember { mutableStateOf("") }
   var target by remember { mutableStateOf("") }
-  Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Text("Añadir", color = Palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+  var open by remember { mutableStateOf(false) }
+  if (!open) {
+    PillButton(
+      if (levels) "Añadir personaje o clase" else "Añadir a la lista",
+      Icons.Outlined.Add,
+      { open = true },
+      Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth(),
+    )
+    return
+  }
+  Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SectionTitle("Añadir")
     OutlinedTextField(name, { name = it }, label = { Text(if (levels) "Personaje o clase" else "Nombre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(section, { section = it }, label = { Text("Grupo (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     if (levels) {
@@ -652,7 +709,7 @@ private fun AddItemRow(levels: Boolean, lastSection: String?, onAdd: (NewTracker
         OutlinedTextField(target, { target = it.filter(Char::isDigit) }, label = { Text("Meta") }, singleLine = true, modifier = Modifier.weight(1f))
       }
     }
-    OutlinedButton(
+    Button(
       enabled = name.isNotBlank(),
       onClick = {
         onAdd(NewTrackerItemBody(name.trim(), section.trim().ifBlank { null }, null, level.toIntOrNull(), target.toIntOrNull()))
@@ -826,6 +883,8 @@ private val wowClasses: List<Pair<List<String>, Color>> =
 private val tankColor = Color(0xFF4A78E0)
 private val healerColor = Color(0xFF4CB86A)
 private val dpsColor = Color(0xFFD25A5A)
+private val rangedColor = Color(0xFFE39A55)
+private val casterColor = Color(0xFFB07BE0)
 
 private val ff14Tanks = listOf("paladin", "paladín", "warrior", "dark knight", "gunbreaker", "gladiator", "marauder")
 private val ff14Healers = listOf("white mage", "scholar", "astrologian", "sage", "conjurer")
@@ -836,19 +895,32 @@ private fun isFf14(title: String) = title.contains("final fantasy xiv", true) ||
 
 fun levelColor(trackerTitle: String, item: TrackerItem): Color {
   val text = (item.name + " " + item.note.orEmpty()).lowercase()
-  if (isFf14(trackerTitle)) {
-    val name = item.name.lowercase()
-    return when {
-      ff14Tanks.any { name.startsWith(it) } -> tankColor
-      ff14Healers.any { name.startsWith(it) } -> healerColor
-      else -> dpsColor
-    }
-  }
+  if (isFf14(trackerTitle)) return jobRole(item.name).color
   wowClasses.firstOrNull { (keys, _) -> keys.any { it in text } }?.let { return it.second }
   return colorFor(item.name)
 }
 
 private data class RoleStyle(val label: String, val color: Color)
+
+private val jobRoles =
+  listOf(
+    RoleStyle("Tanques", tankColor),
+    RoleStyle("Sanadores", healerColor),
+    RoleStyle("DPS cuerpo a cuerpo", dpsColor),
+    RoleStyle("DPS a distancia", rangedColor),
+    RoleStyle("DPS mágico", casterColor),
+  )
+
+private fun jobRole(job: String): RoleStyle {
+  val name = job.lowercase()
+  return when {
+    ff14Tanks.any { name.startsWith(it) } -> jobRoles[0]
+    ff14Healers.any { name.startsWith(it) } -> jobRoles[1]
+    listOf("archer", "bard", "machinist", "dancer").any { name.startsWith(it) } -> jobRoles[3]
+    listOf("thaumaturge", "black mage", "arcanist", "summoner", "red mage", "pictomancer", "blue mage").any { name.startsWith(it) } -> jobRoles[4]
+    else -> jobRoles[2]
+  }
+}
 
 /** Cabeceras de rol de FF14 (Fending, Healing…) con su color. */
 private fun roleStyle(trackerTitle: String, section: String): RoleStyle? {
@@ -857,18 +929,21 @@ private fun roleStyle(trackerTitle: String, section: String): RoleStyle? {
     "fending", "tanks", "tanques" -> RoleStyle("Tanques", tankColor)
     "healing", "healers", "sanadores" -> RoleStyle("Sanadores", healerColor)
     "striking", "maiming", "scouting" -> RoleStyle("DPS cuerpo a cuerpo · $section", dpsColor)
-    "aiming" -> RoleStyle("DPS a distancia · $section", dpsColor)
-    "casting" -> RoleStyle("DPS mágico · $section", dpsColor)
+    "aiming" -> RoleStyle("DPS a distancia · $section", rangedColor)
+    "casting" -> RoleStyle("DPS mágico · $section", casterColor)
     else -> null
   }
 }
 
 @Composable
 private fun RoleHeader(role: RoleStyle) {
-  Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(role.color))
-    Spacer(Modifier.width(8.dp))
-    Text(role.label.uppercase(), color = role.color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+  Row(
+    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(9.dp),
+  ) {
+    Dot(role.color, 10.dp)
+    Text(role.label, style = MaterialTheme.typography.titleMedium)
   }
 }
 
@@ -906,83 +981,71 @@ private fun LevelCard(item: TrackerItem, color: Color, onLevel: (Int) -> Unit, o
   val fun_ = item.`fun` ?: item.note?.let { funRegex.find(it)?.groupValues?.get(1)?.toIntOrNull() }
   val subtitle = item.note?.takeIf { item.`fun` != null || funRegex.find(it) == null }
   Row(
-    Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+    Modifier.padding(horizontal = 20.dp, vertical = 5.dp)
       .fillMaxWidth()
-      .clip(RoundedCornerShape(14.dp))
-      .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.22f), Palette.surface, Palette.surface)))
-      .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-      .combinedClickable(onClick = onEdit, onLongClick = onEdit),
+      .clip(RoundedCornerShape(20.dp))
+      .background(Palette.surface)
+      .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.34f), color.copy(alpha = 0.08f))))
+      .combinedClickable(onClick = onEdit, onLongClick = onEdit)
+      .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Box(Modifier.width(5.dp).height(64.dp).background(color))
-    Column(Modifier.weight(1f).padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(item.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (fun_ != null) {
-          Spacer(Modifier.width(8.dp))
-          FunChip(fun_)
-        }
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(item.name, fontWeight = FontWeight.Medium, fontSize = 16.5.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (fun_ != null) FunChip(fun_)
       }
       // «Al máximo» / «Cerrada en 90» en su propia línea, para que el nombre no se corte
       if (reached) {
-        Text(
-          if (capped) "✓ ${item.closedLabel ?: "cerrada"}" else "✓ meta",
-          color = Palette.good,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.SemiBold,
-          maxLines = 1,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          Icon(Icons.Outlined.Check, contentDescription = null, tint = Palette.good, modifier = Modifier.size(15.dp))
+          Text(
+            (if (capped) item.closedLabel ?: "cerrada" else "meta").replaceFirstChar { it.uppercase() },
+            color = Palette.good,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+          )
+        }
       }
-      if (capped && item.goalLabel != null && !reached) Text(item.goalLabel, color = Palette.textMuted, fontSize = 12.sp)
-      subtitle?.let { Text(it, color = Palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-      if (target != null && target > 0) {
-        LinearProgressIndicator(
-          progress = { (level.toFloat() / target).coerceIn(0f, 1f) },
-          color = color,
-          trackColor = Palette.surfaceHigh,
-          drawStopIndicator = {},
-          modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-        )
-      }
+      if (capped && item.goalLabel != null && !reached) Text(item.goalLabel, color = Color(0xFFD0D3D9), fontSize = 13.sp, lineHeight = 16.sp)
+      subtitle?.let { Text(it, color = Color(0xFFD0D3D9), fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+      if (target != null && target > 0 && !reached) ProgressLine((level.toFloat() / target).coerceIn(0f, 1f), color, Modifier.padding(top = 3.dp), height = 5.dp)
     }
-    Spacer(Modifier.width(8.dp))
+    Spacer(Modifier.width(12.dp))
     SmallRoundButton(Icons.Outlined.Remove, "Bajar nivel") { onLevel(-1) }
-    Column(Modifier.width(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-      Text("$level", fontWeight = FontWeight.Black, fontSize = 20.sp, color = if (reached) Palette.good else Palette.text)
-      Text(target?.let { "de $it" } ?: "nivel", color = Palette.textMuted, fontSize = 11.sp)
+    Column(Modifier.width(54.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+      Text("$level", fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 24.sp, color = if (reached) Palette.good else Palette.text)
+      Text(target?.let { "de $it" } ?: "nivel", color = Palette.textMuted, fontSize = 12.sp, lineHeight = 14.sp)
     }
     // El + se para en la meta (p. ej. 90): no se puede pasar de ahí a mano
     SmallRoundButton(Icons.Outlined.Add, "Subir nivel", enabled = target == null || target <= 0 || level < target) { onLevel(1) }
-    Spacer(Modifier.width(10.dp))
   }
 }
 
 /** Lo que da la API del juego: personaje con retrato, datos, personajes de la cuenta y barras de experiencia. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProfileCard(p: GameProfile) {
+private fun ProfileCard(p: GameProfile, color: Color) {
   var showAll by remember { mutableStateOf(false) }
   Panel(Modifier.padding(top = 6.dp)) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
       p.image?.let {
         coil3.compose.AsyncImage(
           it,
           contentDescription = null,
           contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-          modifier = Modifier.size(width = 84.dp, height = 114.dp).clip(RoundedCornerShape(10.dp)),
+          modifier = Modifier.size(width = 104.dp, height = 142.dp).clip(RoundedCornerShape(16.dp)),
         )
       }
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        p.title?.let { Text(it, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
-        p.subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, color = Palette.accent, fontSize = 12.5.sp) }
-        p.facts.forEach { f ->
-          Row {
-            Text(f.label, color = Palette.textQuiet, fontSize = 12.sp, modifier = Modifier.width(110.dp))
-            Text(f.value, fontSize = 12.sp, modifier = Modifier.weight(1f))
-          }
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        p.title?.let { Text(it, style = MaterialTheme.typography.titleLarge) }
+        // Título y mundo, cada uno en su línea para que no se partan
+        p.subtitle?.split(" · ")?.filter { it.isNotBlank() }?.forEachIndexed { i, part ->
+          Text(part, color = if (i == 0) color else Color(0xFFD0D3D9), fontSize = 14.sp, lineHeight = 18.sp, fontWeight = if (i == 0) FontWeight.Medium else null)
         }
       }
     }
+    if (p.facts.isNotEmpty()) FactGrid(p.facts)
     if (p.characters.isNotEmpty()) {
       val shown = if (showAll) p.characters else p.characters.take(6)
       val uri = androidx.compose.ui.platform.LocalUriHandler.current
@@ -997,24 +1060,24 @@ private fun ProfileCard(p: GameProfile) {
             }
           ),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           if (c.image != null) {
             coil3.compose.AsyncImage(
               c.image,
               contentDescription = null,
-              modifier = Modifier.size(36.dp).clip(RoundedCornerShape(18.dp)),
+              modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)),
             )
           } else {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(18.dp)).background(colorFor(c.name.orEmpty()).copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(colorFor(c.name.orEmpty()).copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
               Text(c.name.orEmpty().take(1), fontWeight = FontWeight.Bold)
             }
           }
           Column(Modifier.weight(1f)) {
-            Text(c.name.orEmpty(), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-            Text(listOfNotNull(c.line, c.extra).filter { it.isNotBlank() }.joinToString(" · "), color = Palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.name.orEmpty(), fontWeight = FontWeight.Medium, fontSize = 15.5.sp, lineHeight = 19.sp)
+            Text(listOfNotNull(c.line, c.extra).filter { it.isNotBlank() }.joinToString(" · "), color = Color(0xFFD0D3D9), fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
-          c.level?.let { Text("$it", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Palette.accent) }
+          c.level?.let { Text("$it", fontWeight = FontWeight.Bold, fontSize = 20.sp) }
           if (c.url != null) {
             IconButton(onClick = { runCatching { uri.openUri(c.url) } }, modifier = Modifier.size(28.dp)) {
               Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Abrir armería", tint = Palette.textQuiet, modifier = Modifier.size(16.dp))
@@ -1022,84 +1085,116 @@ private fun ProfileCard(p: GameProfile) {
           }
         }
         if (open) {
-          Column(
-            Modifier.fillMaxWidth().padding(start = 46.dp).clip(RoundedCornerShape(10.dp)).background(Palette.surfaceHigh).padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-          ) {
-            c.details.forEach { f ->
-              Row {
-                Text(f.label, color = Palette.textQuiet, fontSize = 12.sp, modifier = Modifier.width(120.dp))
-                Text(f.value, fontSize = 12.sp, modifier = Modifier.weight(1f))
-              }
-            }
+          Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.glass).padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 12.dp)) {
+            FactGrid(c.details)
           }
         }
       }
       if (p.characters.size > 6) {
-        Text(if (showAll) "Ver menos" else "Ver los ${p.characters.size}", color = Palette.accent, fontSize = 12.5.sp, modifier = Modifier.clickable { showAll = !showAll })
+        MoreLink(if (showAll) "Ver menos" else "Ver los ${p.characters.size}", color) { showAll = !showAll }
       }
     }
     if (p.bars.isNotEmpty()) {
-      val bars = if (showAll) p.bars else p.bars.filter { !it.group.startsWith("DoH") }
-      // 3 columnas como mínimo, repartidas por todo el ancho
-      BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cols = ((maxWidth + 10.dp) / 120.dp).toInt().coerceAtLeast(3)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          bars.chunked(cols).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              row.forEach { b ->
-                Column(Modifier.weight(1f)) {
-                  Row {
-                    Text(b.name, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text("${b.level}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                  }
-                  val pr = (b.progress ?: if (b.level >= 100) 1.0 else 0.0).toFloat().coerceIn(0f, 1f)
-                  ProgressLine(pr, if (b.group.startsWith("DoH")) Color(0xFFE0B252) else Palette.accent, height = 4.dp)
-                }
+      val crafts = p.bars.filter { it.group.startsWith("DoH") }
+      jobRoles.forEach { role ->
+        val jobs = p.bars.filter { !it.group.startsWith("DoH") && jobRole(it.name) == role }
+        if (jobs.isNotEmpty()) JobGrid(role, jobs)
+      }
+      if (showAll) JobGrid(RoleStyle("Artesanía y recolección", Color(0xFFE0B252)), crafts)
+      if (crafts.isNotEmpty()) MoreLink(if (showAll) "Ocultar artesanía y recolección" else "Ver artesanía y recolección", color) { showAll = !showAll }
+    }
+    p.updatedAt?.let { Text("Actualizado el ${fmtDayMonth(it)} a las ${it.drop(11).take(5)} UTC", color = Palette.textQuiet, fontSize = 12.sp) }
+  }
+}
+
+/** Datos del personaje en dos columnas, con la etiqueta encima para que quepa el texto. */
+@Composable
+private fun FactGrid(facts: List<dev.backloginfinito.app.data.ProfileFact>) {
+  Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Primero los cortos, por parejas; los largos ocupan toda la fila
+    val (short, long) = facts.partition { it.value.length <= 24 }
+    val rows = short.chunked(2) + long.map { listOf(it) }
+    rows.forEach { row ->
+      Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        row.forEach { f ->
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(f.label, color = Palette.textQuiet, fontSize = 12.5.sp, lineHeight = 15.sp)
+            Text(f.value.replace("/ ♀", "· mujer").replace("/ ♂", "· hombre"), fontSize = 14.5.sp, lineHeight = 18.sp)
+          }
+        }
+        if (row.size == 1 && row[0].value.length <= 24) Spacer(Modifier.weight(1f))
+      }
+    }
+  }
+}
+
+@Composable
+private fun MoreLink(text: String, color: Color, onClick: () -> Unit) {
+  Text(
+    text,
+    color = color,
+    fontSize = 14.sp,
+    fontWeight = FontWeight.Medium,
+    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+  )
+}
+
+/** Clases de un rol: 3 columnas como mínimo, repartidas por todo el ancho. */
+@Composable
+private fun JobGrid(role: RoleStyle, jobs: List<dev.backloginfinito.app.data.ProfileBar>) {
+  Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Dot(role.color)
+      Text(role.label, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+      val cols = ((maxWidth + 14.dp) / 120.dp).toInt().coerceAtLeast(3)
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        jobs.chunked(cols).forEach { row ->
+          Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            row.forEach { b ->
+              Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("${b.level}", fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = if (b.level >= 100) Palette.good else Palette.text)
+                Text(b.name, color = Color(0xFFD0D3D9), fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val pr = (b.progress ?: if (b.level >= 100) 1.0 else 0.0).toFloat().coerceIn(0f, 1f)
+                ProgressLine(pr, if (b.level >= 100) Palette.good else role.color, height = 4.dp)
               }
-              repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
             }
+            repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
           }
         }
       }
-      if (p.bars.any { it.group.startsWith("DoH") }) {
-        Text(if (showAll) "Ocultar artesanía y recolección" else "Ver artesanía y recolección", color = Palette.accent, fontSize = 12.5.sp, modifier = Modifier.clickable { showAll = !showAll })
-      }
     }
-    p.updatedAt?.let { Text("Actualizado ${it.take(16).replace('T', ' ')} UTC", color = Palette.textQuiet, fontSize = 11.sp) }
   }
 }
 
 /** Plan por fases (FF14, WoW Forever) y paso a paso: la fase actual en tu orden y el siguiente paso. */
 @Composable
-private fun PlanCard(plan: Plan, update: (suspend () -> Tracker) -> Unit) {
+private fun PlanCard(plan: Plan, color: Color, update: (suspend () -> Tracker) -> Unit) {
   val app = LocalApp.current
   var showPhases by remember { mutableStateOf(false) }
+  val soft = Color(0xFFD0D3D9)
   var showSteps by remember { mutableStateOf(false) }
   plan.blocks.forEach { block ->
     val current = block.phases.firstOrNull { it.id == block.current }
     Panel(Modifier.padding(top = 6.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-          Text(block.name ?: "Plan por fases", color = Palette.textQuiet, fontSize = 11.5.sp)
-          Text(current?.title ?: "Todas las fases hechas", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+          Text(block.name ?: "Plan por fases", color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+          Text(current?.title ?: "Todas las fases hechas", style = MaterialTheme.typography.titleMedium)
         }
-        current?.let { Text("${it.progress.getOrElse(0) { 0 }}/${it.progress.getOrElse(1) { 0 }}", color = Palette.accent, fontWeight = FontWeight.Bold) }
+        current?.let { Text("${it.progress.getOrElse(0) { 0 }}/${it.progress.getOrElse(1) { 0 }}", color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
       }
-      current?.rule?.let { Text(it, color = Palette.textMuted, fontSize = 12.sp) }
+      current?.let { ProgressLine(it.progress.getOrElse(0) { 0 }.toFloat() / it.progress.getOrElse(1) { 0 }.coerceAtLeast(1), color) }
+      current?.rule?.let { Text(it, color = soft, fontSize = 13.5.sp, lineHeight = 18.sp) }
       if (current?.autoOrder == true) {
-        Text("Orden propuesto: sin repetir rol seguido y alternando tramos de nivel. Se recalcula con tus niveles.", color = Palette.textQuiet, fontSize = 11.5.sp)
+        Text("Orden propuesto: sin repetir rol seguido y alternando tramos de nivel. Se recalcula con tus niveles.", color = Palette.textQuiet, fontSize = 12.5.sp, lineHeight = 16.sp)
       }
-      current?.targets?.forEach { tg -> PlanTargetRow(tg, highlight = tg == current.targets.firstOrNull { !it.done }) { update { app.api.patchPlanTarget(tg.id, buildJsonObject { put("done", !tg.done) }) } } }
+      current?.targets?.forEach { tg -> PlanTargetRow(tg, highlight = tg == current.targets.firstOrNull { !it.done }, color = color) { update { app.api.patchPlanTarget(tg.id, buildJsonObject { put("done", !tg.done) }) } } }
       if (current != null && current.targets.isNotEmpty() && current.targets.all { it.done }) {
         TextButton(onClick = { update { app.api.setPhaseDone(current.id, true) } }) { Text("Cerrar fase") }
       }
-      Text(
-        if (showPhases) "Ocultar las demás fases" else "Ver todas las fases (${block.phases.size})",
-        color = Palette.accent,
-        fontSize = 12.5.sp,
-        modifier = Modifier.clickable { showPhases = !showPhases },
-      )
+      MoreLink(if (showPhases) "Ocultar las demás fases" else "Ver todas las fases (${block.phases.size})", color) { showPhases = !showPhases }
       if (showPhases) {
         block.phases.filter { it.id != current?.id }.forEach { ph ->
           Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -1110,14 +1205,15 @@ private fun PlanCard(plan: Plan, update: (suspend () -> Tracker) -> Unit) {
                 tint = if (ph.done) Palette.good else Palette.textQuiet,
                 modifier = Modifier.size(16.dp),
               )
-              Text(" ${ph.title}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-              Text("${ph.progress.getOrElse(0) { 0 }}/${ph.progress.getOrElse(1) { 0 }}", color = Palette.textMuted, fontSize = 12.sp)
+              Text(" ${ph.title}", fontWeight = FontWeight.Medium, fontSize = 14.5.sp, modifier = Modifier.weight(1f))
+              Text("${ph.progress.getOrElse(0) { 0 }}/${ph.progress.getOrElse(1) { 0 }}", color = Palette.textMuted, fontSize = 13.sp)
             }
             if (!ph.done) {
               Text(
                 ph.targets.filter { !it.done }.joinToString(" · ") { "${it.name.substringBefore(" (")} ${it.target ?: ""}".trim() },
                 color = Palette.textMuted,
-                fontSize = 11.5.sp,
+                fontSize = 13.sp,
+                lineHeight = 17.sp,
                 modifier = Modifier.padding(start = 20.dp),
               )
             }
@@ -1131,31 +1227,24 @@ private fun PlanCard(plan: Plan, update: (suspend () -> Tracker) -> Unit) {
     Panel(Modifier.padding(top = 6.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-          Text("Paso a paso · ${plan.stepsDone} de ${plan.steps.size}", color = Palette.textQuiet, fontSize = 11.5.sp)
-          Text(next?.let { "Paso ${it.number}" } ?: "Todo hecho", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+          Text("Paso a paso · ${plan.stepsDone} de ${plan.steps.size}", color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+          Text(next?.let { "Paso ${it.number}" } ?: "Todo hecho", style = MaterialTheme.typography.titleMedium)
         }
         if (next != null) {
           Button(onClick = { update { app.api.setStepDone(next.id, true) } }) { Text("Hecho") }
         }
       }
-      Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Palette.surfaceHigh)) {
-        Box(Modifier.fillMaxWidth(if (plan.steps.isEmpty()) 0f else plan.stepsDone.toFloat() / plan.steps.size).height(4.dp).background(Palette.good))
-      }
+      ProgressLine(plan.stepsDone.toFloat() / plan.steps.size, Palette.good)
       next?.let {
-        Text(it.who.orEmpty(), color = Palette.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Text(it.text, fontSize = 13.5.sp)
-        it.phase?.let { ph -> Text(ph, color = Palette.textQuiet, fontSize = 11.5.sp) }
+        Text(it.who.orEmpty(), color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(it.text, fontSize = 15.sp, lineHeight = 20.sp)
+        it.phase?.let { ph -> Text(ph, color = Palette.textQuiet, fontSize = 13.sp) }
       }
-      Text(
-        if (showSteps) "Ocultar los pasos" else "Ver todos los pasos",
-        color = Palette.accent,
-        fontSize = 12.5.sp,
-        modifier = Modifier.clickable { showSteps = !showSteps },
-      )
+      MoreLink(if (showSteps) "Ocultar los pasos" else "Ver todos los pasos", color) { showSteps = !showSteps }
       if (showSteps) {
         plan.steps.forEach { st ->
           Row(
-            Modifier.fillMaxWidth().clickable { update { app.api.setStepDone(st.id, !st.done) } }.padding(vertical = 3.dp),
+            Modifier.fillMaxWidth().clickable { update { app.api.setStepDone(st.id, !st.done) } }.padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
@@ -1166,7 +1255,8 @@ private fun PlanCard(plan: Plan, update: (suspend () -> Tracker) -> Unit) {
             )
             Text(
               " ${st.number}. ${st.who.orEmpty()} · ${st.text}",
-              fontSize = 12.sp,
+              fontSize = 13.5.sp,
+              lineHeight = 17.sp,
               color = if (st.done) Palette.textQuiet else Palette.text,
               maxLines = 2,
               overflow = TextOverflow.Ellipsis,
@@ -1179,17 +1269,18 @@ private fun PlanCard(plan: Plan, update: (suspend () -> Tracker) -> Unit) {
 }
 
 @Composable
-private fun PlanTargetRow(tg: PlanTargetOut, highlight: Boolean, onToggle: () -> Unit) {
+private fun PlanTargetRow(tg: PlanTargetOut, highlight: Boolean, color: Color, onToggle: () -> Unit) {
   Row(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-      .background(if (highlight) Palette.accent.copy(alpha = 0.12f) else Color.Transparent)
-      .clickable(onClick = onToggle).padding(horizontal = 6.dp, vertical = 4.dp),
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+      .background(if (highlight) color.copy(alpha = 0.22f) else Color.Transparent)
+      .clickable(onClick = onToggle).padding(horizontal = 10.dp, vertical = 9.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(tg.order?.toString() ?: "·", color = Palette.textQuiet, fontSize = 12.sp, modifier = Modifier.width(20.dp))
+    Text(tg.order?.toString() ?: "·", color = Palette.textQuiet, fontSize = 13.sp, modifier = Modifier.width(20.dp))
     Text(
       tg.name,
-      fontSize = 13.5.sp,
+      fontSize = 15.sp,
+      lineHeight = 18.sp,
       fontWeight = if (highlight) FontWeight.Bold else FontWeight.Normal,
       color = if (tg.done) Palette.textQuiet else Palette.text,
       modifier = Modifier.weight(1f),
@@ -1198,13 +1289,13 @@ private fun PlanTargetRow(tg: PlanTargetOut, highlight: Boolean, onToggle: () ->
       FunChip(it)
       Spacer(Modifier.width(8.dp))
     }
-    Text("${tg.level ?: 0} → ${tg.target ?: "?"}", fontSize = 13.sp, color = if (tg.done) Palette.good else Palette.accent)
+    Text("${tg.level ?: 0} → ${tg.target ?: "?"}", fontSize = 14.sp, color = if (tg.done) Palette.good else Color(0xFFD0D3D9))
     Spacer(Modifier.width(8.dp))
     Icon(
       if (tg.done) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
       contentDescription = if (tg.done) "Hecho" else "Pendiente",
       tint = if (tg.done) Palette.good else Palette.textQuiet,
-      modifier = Modifier.size(18.dp),
+      modifier = Modifier.size(20.dp),
     )
   }
 }
