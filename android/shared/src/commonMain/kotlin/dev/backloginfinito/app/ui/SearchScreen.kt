@@ -23,7 +23,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -94,8 +93,8 @@ fun SearchScreen() {
       leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
       placeholder = { Text("Busca un juego") },
       singleLine = true,
-      shape = RoundedCornerShape(14.dp),
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+      shape = RoundedCornerShape(50),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
     )
     if (query.trim().length >= 2) {
       Text(
@@ -113,7 +112,7 @@ fun SearchScreen() {
       error != null -> ErrorBox(error!!, onRetry = { searchTick++ })
       results != null && results!!.isEmpty() -> Text("Sin resultados.", color = Palette.textMuted, modifier = Modifier.padding(20.dp))
       results != null ->
-        LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+        LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = LocalBottomSpace.current)) {
           items(results!!, key = { it.igdbId }) { r ->
             ResultRow(r, onOpen = { if (r.gameId != null) app.openGame(r.gameId) else preview(r) }, onAdd = { adding = r })
             HorizontalDivider(color = Palette.surfaceHigh)
@@ -216,19 +215,19 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           val all = lists.value.orEmpty()
           val reserva = all.firstOrNull { it.role == "reserva" }
-          FilterChip(
+          SoftChip(
             selected = destination == "reserva" && lane == null,
             onClick = { destination = "reserva"; listId = reserva?.id; lane = null },
             label = { Text("Reserva") },
           )
           all.filter { it.role != "reserva" }.forEach { l ->
-            FilterChip(
+            SoftChip(
               selected = destination == "list" && listId == l.id && lane == null,
               onClick = { destination = "list"; listId = l.id; lane = null },
               label = { Text(l.name) },
             )
           }
-          FilterChip(
+          SoftChip(
             selected = destination == "wishlist" && lane == null,
             onClick = { destination = "wishlist"; listId = null; lane = null },
             label = { Text("Wishlist") },
@@ -247,7 +246,7 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
             Text("Según IGDB no salió en ${platform.trim()}: ${igdbPlats.joinToString(", ")}.", color = Palette.warning, fontSize = 12.sp)
           }
           FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            formats.forEach { f -> FilterChip(selected = format == f, onClick = { format = f }, label = { Text(f) }) }
+            formats.forEach { f -> SoftChip(selected = format == f, onClick = { format = f }, label = { Text(f) }) }
           }
           if (format != "Físico") {
             SearchableField("Tienda o servicio", service, known.value?.services.orEmpty().map { it.name }, { service = it }, Modifier.fillMaxWidth())
@@ -265,7 +264,7 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
       Section("Subgénero") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           subgenres.value?.forEach { s ->
-            FilterChip(selected = subgenreId == s.id, onClick = { subgenreId = if (subgenreId == s.id) null else s.id }, label = { Text(s.label) })
+            SoftChip(selected = subgenreId == s.id, onClick = { subgenreId = if (subgenreId == s.id) null else s.id }, label = { Text(s.label) })
           }
         }
       }
@@ -275,7 +274,7 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
         Section("O directamente a la cola de un carril") {
           FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             lanesOut.lanes.forEach { l ->
-              FilterChip(selected = lane == l.code, onClick = { lane = if (lane == l.code) null else l.code }, label = { Text(l.code) })
+              SoftChip(selected = lane == l.code, onClick = { lane = if (lane == l.code) null else l.code }, label = { Text(l.code) })
             }
           }
           lanesOut.nextToFinish?.let {

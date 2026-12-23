@@ -1,7 +1,6 @@
 package dev.backloginfinito.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,19 +31,23 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,7 +60,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
@@ -96,14 +98,57 @@ fun GameScreen(gameId: Int, onBack: () -> Unit) {
 
 @Composable
 private fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
-  IconButton(
-    onClick = onBack,
-    modifier = modifier.padding(8.dp),
-    colors = IconButtonDefaults.iconButtonColors(containerColor = Palette.background.copy(alpha = 0.7f)),
-  ) {
-    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Volver", tint = Palette.text)
-  }
+  RoundButton(
+    Icons.AutoMirrored.Outlined.ArrowBack,
+    "Volver",
+    onBack,
+    modifier.statusBarsPadding().padding(start = 16.dp, top = 10.dp),
+    background = overImage,
+  )
 }
+
+/** Fondo de los botones que van encima de una imagen. */
+private val overImage: Color
+  get() = Palette.background.copy(alpha = 0.55f)
+
+/** IGDB da géneros y temas en inglés. Se traduce lo que se lee; el filtro sigue usando el original. */
+private val genreNames =
+  mapOf(
+    "Adventure" to "Aventura",
+    "Role-playing (RPG)" to "Rol",
+    "Turn-based strategy (TBS)" to "Estrategia por turnos",
+    "Real Time Strategy (RTS)" to "Estrategia en tiempo real",
+    "Strategy" to "Estrategia",
+    "Tactical" to "Táctico",
+    "Hack and slash/Beat 'em up" to "Hack and slash",
+    "Fighting" to "Lucha",
+    "Shooter" to "Disparos",
+    "Platform" to "Plataformas",
+    "Puzzle" to "Puzle",
+    "Racing" to "Carreras",
+    "Sport" to "Deportes",
+    "Simulator" to "Simulación",
+    "Music" to "Música",
+    "Visual Novel" to "Novela visual",
+    "Card & Board Game" to "Cartas y tablero",
+    "Point-and-click" to "Aventura gráfica",
+    "Action" to "Acción",
+    "Fantasy" to "Fantasía",
+    "Science fiction" to "Ciencia ficción",
+    "Horror" to "Terror",
+    "Survival" to "Supervivencia",
+    "Historical" to "Histórico",
+    "Stealth" to "Sigilo",
+    "Comedy" to "Comedia",
+    "Drama" to "Drama",
+    "Mystery" to "Misterio",
+    "Open world" to "Mundo abierto",
+    "Warfare" to "Bélico",
+    "Romance" to "Romance",
+    "Kids" to "Infantil",
+    "Business" to "Gestión",
+    "Educational" to "Educativo",
+  )
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -142,27 +187,31 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
 
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     // Cabecera
-    Box(Modifier.fillMaxWidth().height(230.dp)) {
+    Box(Modifier.fillMaxWidth().height(350.dp)) {
       val bg = game.backgroundUrl ?: game.screenshots.firstOrNull()
-      Box(Modifier.fillMaxSize().background(colorFor(game.name).copy(alpha = 0.35f)))
-      if (bg != null) AsyncImage(bg, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-      Box(Modifier.fillMaxSize().background(Palette.background.copy(alpha = 0.25f)))
+      if (bg != null || game.coverUrl != null) {
+        AsyncImage(
+          bg ?: game.coverUrl,
+          null,
+          contentScale = ContentScale.Crop,
+          // La imagen se funde con el fondo en vez de cortarse
+          modifier =
+            Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+              drawContent()
+              drawRect(Brush.verticalGradient(0.3f to Color.Black, 0.65f to Color.Black.copy(alpha = 0.42f), 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+            },
+        )
+      }
+      Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Palette.background.copy(alpha = 0.45f), 0.35f to Color.Transparent)))
       BackButton(onBack)
-      Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        IconButton(
-          onClick = { editSheet = true },
-          colors = IconButtonDefaults.iconButtonColors(containerColor = Palette.background.copy(alpha = 0.7f)),
-        ) {
-          Icon(Icons.Outlined.Edit, contentDescription = "Editar", tint = Palette.text)
-        }
+      Row(
+        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 16.dp, top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        RoundButton(Icons.Outlined.Edit, "Editar", { editSheet = true }, background = overImage)
         // Lo que se usa poco va en el menú de los tres puntos
         Box {
-          IconButton(
-            onClick = { moreMenu = true },
-            colors = IconButtonDefaults.iconButtonColors(containerColor = Palette.background.copy(alpha = 0.7f)),
-          ) {
-            Icon(Icons.Outlined.MoreVert, contentDescription = "Más opciones", tint = Palette.text)
-          }
+          RoundButton(Icons.Outlined.MoreVert, "Más opciones", { moreMenu = true }, background = overImage)
           DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
             game.rommUrl?.let { url ->
               DropdownMenuItem(
@@ -194,70 +243,36 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
       }
     }
     Row(
-      Modifier.padding(horizontal = 20.dp).offset(y = (-56).dp),
+      Modifier.padding(horizontal = 20.dp).offset(y = (-150).dp),
       verticalAlignment = Alignment.Bottom,
-      horizontalArrangement = Arrangement.spacedBy(14.dp),
+      horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Cover(
         game.coverUrl,
         game.name,
-        Modifier.width(100.dp)
-          .height(134.dp)
-          .border(3.dp, Palette.background, RoundedCornerShape(12.dp))
-          .clip(RoundedCornerShape(12.dp))
-          .clickable { coverSheet = true },
-        corner = 12.dp,
+        Modifier.width(120.dp).height(160.dp).shadow(18.dp, RoundedCornerShape(16.dp)).clickable { coverSheet = true },
+        corner = 16.dp,
       )
-      Column(Modifier.padding(bottom = 4.dp)) {
-        Text(game.name, style = MaterialTheme.typography.headlineSmall, lineHeight = 26.sp)
+      Column(Modifier.padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+          game.name,
+          fontWeight = FontWeight.Bold,
+          fontSize = if (game.name.length > 26) 23.sp else 28.sp,
+          lineHeight = if (game.name.length > 26) 26.sp else 31.sp,
+        )
         Text(
           listOf(year(game.releaseDate), game.developers.firstOrNull().orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
-          color = Palette.textMuted,
-          fontSize = 12.5.sp,
+          color = Color(0xFFD0D3D9),
+          fontSize = 14.sp,
         )
-      }
-    }
-
-    Column(Modifier.offset(y = (-44).dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-      val chips = (game.genres + game.themes).distinct()
-      if (chips.isNotEmpty()) {
-        FlowRow(
-          Modifier.padding(horizontal = 20.dp),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          chips.take(8).forEach { g -> ColorPill(g) { app.openFilter(dev.backloginfinito.app.data.GameFilter(title = g, view = "all", genre = g)) } }
-        }
-      }
-
-      // Tu partida
-      Column(
-        Modifier.padding(horizontal = 16.dp)
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(16.dp))
-          .background(Palette.surface)
-          .border(1.dp, Palette.outline, RoundedCornerShape(16.dp))
-          .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Box(Modifier.weight(1f)) {
-            Row(
-              Modifier.clip(RoundedCornerShape(8.dp)).clickable { subgenreMenu = true }.padding(vertical = 4.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Dot(laneColor)
-              Text(
-                listOfNotNull(game.lane?.let { "Carril ${it.code.removePrefix("C")}" }, game.subgenre?.label ?: "Elegir subgénero")
-                  .joinToString(" · "),
-                color = laneColor,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
+        Box {
+          Text(
+            listOfNotNull(game.lane?.let { "Carril ${it.code.removePrefix("C")}" }, game.subgenre?.label ?: "Elegir subgénero").joinToString(" · "),
+            color = laneColor,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { subgenreMenu = true }.padding(vertical = 3.dp),
+          )
             DropdownMenu(expanded = subgenreMenu, onDismissRequest = { subgenreMenu = false }) {
               game.subgenre?.let { sg ->
                 DropdownMenuItem(
@@ -271,26 +286,55 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
               }
               DropdownMenuItem(text = { Text("Sin subgénero") }, onClick = { subgenreMenu = false; patch("clear_subgenre" to true) })
             }
+        }
+      }
+    }
+
+    Column(Modifier.offset(y = (-134).dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+      // Tu partida
+      Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val played = game.entry?.hoursPlayed ?: 0.0
+        val total = game.estimateHours
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { estimateDialog = true }, verticalAlignment = Alignment.Bottom) {
+            Text(fmtHours(game.remainingHours), fontWeight = FontWeight.Bold, fontSize = 30.sp)
+            Text(" por jugar", color = Color(0xFFD0D3D9), fontSize = 16.sp, modifier = Modifier.padding(bottom = 4.dp))
           }
           Box {
             Text(
               statusLabel(game.status),
               maxLines = 1,
               softWrap = false,
-              color = Palette.good,
-              fontWeight = FontWeight.Bold,
-              fontSize = 11.5.sp,
-              modifier =
-                Modifier.clip(RoundedCornerShape(8.dp))
-                  .background(Palette.good.copy(alpha = 0.15f))
-                  .clickable { statusMenu = true }
-                  .padding(horizontal = 9.dp, vertical = 4.dp),
+              fontWeight = FontWeight.Medium,
+              fontSize = 13.5.sp,
+              modifier = Modifier.clip(RoundedCornerShape(50)).background(Palette.glass).clickable { statusMenu = true }.padding(horizontal = 14.dp, vertical = 8.dp),
             )
             DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
               statuses.forEach { s ->
                 DropdownMenuItem(text = { Text(statusLabel(s)) }, onClick = { statusMenu = false; patch("status" to s) })
               }
             }
+          }
+        }
+        ProgressLine(if (total != null && total > 0) (played / total).toFloat().coerceIn(0f, 1f) else 0f, laneColor)
+        Text(
+          "${fmtHours(played)} de ${fmtHours(total)}" + (if (game.entry?.estimateHours != null) " (tu estimación)" else "") +
+            (game.entry?.storePlaytime?.takeIf { game.entry?.playtimeSource == "auto" }?.let { " · sincronizado con ${storeLabel(it.store)}" } ?: ""),
+          color = Palette.textMuted,
+          fontSize = 13.sp,
+          modifier = Modifier.clickable { estimateDialog = true },
+        )
+        // Dos acciones a la vista: apuntar lo jugado y terminar (o añadir). Editar está en el lápiz de arriba.
+        val lane = game.lane
+        val finished = game.status == "terminado" || game.status == "completado"
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          if (game.entry != null && game.inCollection) {
+            PillButton("Apuntar sesión", Icons.Outlined.PlayArrow, { sessionDialog = true }, Modifier.weight(1.25f), color = laneColor)
+          }
+          if ((lane != null && !lane.done) || (game.inCollection && !finished)) {
+            PillButton("Terminado", Icons.Outlined.Check, { finishDialog = true }, Modifier.weight(1f))
+          } else if (!game.inCollection) {
+            PillButton(if (game.wishlist) "Lo tengo: añadir" else "Añadir", null, { addSheet = true }, Modifier.weight(1f), color = laneColor)
           }
         }
         val copy = game.copies.firstOrNull { it.kind == "principal" } ?: game.copies.firstOrNull()
@@ -322,54 +366,17 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
           Text(if (game.wishlist) "En tu wishlist" else "Fuera de tu colección", color = Palette.textMuted, fontSize = 12.5.sp)
         }
 
-        val played = game.entry?.hoursPlayed ?: 0.0
-        val total = game.estimateHours
-        Row {
-          Text(
-            "${fmtHours(played)} de ${fmtHours(total)}" + (if (game.entry?.estimateHours != null) " (tu estimación)" else "") +
-              (game.entry?.storePlaytime?.takeIf { game.entry?.playtimeSource == "auto" }?.let { " · sinc. ${storeLabel(it.store)}" } ?: ""),
-            color = Palette.textMuted,
-            fontSize = 12.5.sp,
-            modifier = Modifier.weight(1f).clickable { estimateDialog = true },
-          )
-          Text("quedan ${fmtHours(game.remainingHours)}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-        }
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Palette.surfaceHigh)) {
-          val p = if (total != null && total > 0) (played / total).toFloat().coerceIn(0f, 1f) else 0f
-          Box(Modifier.fillMaxWidth(p).height(6.dp).background(laneColor))
-        }
-        // Dos acciones a la vista: apuntar lo jugado y terminar (o añadir). Editar está en el lápiz de arriba.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          if (game.entry != null && game.inCollection) {
-            Button(
-              onClick = { sessionDialog = true },
-              modifier = Modifier.weight(1f),
-              colors = ButtonDefaults.buttonColors(containerColor = laneColor, contentColor = Palette.background),
-              contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-            ) {
-              // En el móvil el botón es estrecho: una sola línea y centrado
+        val genres = (game.genres + game.themes).distinct()
+        if (genres.isNotEmpty()) {
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            genres.take(8).forEachIndexed { i, g ->
               Text(
-                "Apuntar sesión",
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                (genreNames[g] ?: g) + if (i < minOf(genres.size, 8) - 1) " ·" else "",
+                color = Palette.textMuted,
+                fontSize = 13.5.sp,
+                modifier =
+                  Modifier.clickable { app.openFilter(dev.backloginfinito.app.data.GameFilter(title = genreNames[g] ?: g, view = "all", genre = g)) }.padding(vertical = 3.dp),
               )
-            }
-          }
-          val lane = game.lane
-          val finished = game.status == "terminado" || game.status == "completado"
-          if ((lane != null && !lane.done) || (game.inCollection && !finished)) {
-            OutlinedButton(
-              onClick = { finishDialog = true },
-              modifier = Modifier.weight(1f),
-            ) {
-              Text("Terminado", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-            }
-          } else if (!game.inCollection) {
-            androidx.compose.material3.Button(onClick = { addSheet = true }, modifier = Modifier.weight(1f)) {
-              Text(if (game.wishlist) "Lo tengo: añadir" else "Añadir")
             }
           }
         }
@@ -382,7 +389,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
         Column(
           Modifier.padding(horizontal = 20.dp)
             .fillMaxWidth()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
             .background(Palette.surface)
             .clickable(enabled = r.url != null) { r.url?.let { uriHandler.openUri(it) } }
             .padding(14.dp),
@@ -405,8 +412,8 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
       }
 
       if (game.entry != null && game.inCollection) {
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("Sesiones", style = MaterialTheme.typography.titleSmall)
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          SectionTitle("Sesiones")
           GameSessionsSection(game.id, sessionsVersion)
         }
       }
@@ -414,15 +421,16 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
       // HLTB
       Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-          Text("Cuánto dura", style = MaterialTheme.typography.titleSmall)
+          SectionTitle("Cuánto dura")
           Text(
             when (game.hltb.source) {
               "hltb" -> "  HowLongToBeat"
               "igdb" -> "  IGDB"
               else -> "  sin datos todavía"
             },
-            color = Palette.textQuiet,
-            fontSize = 12.sp,
+            color = Palette.textMuted,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(bottom = 1.dp),
           )
         }
         val max = listOfNotNull(game.hltb.main, game.hltb.extra, game.hltb.complete).maxOrNull() ?: 0.0
@@ -432,21 +440,21 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
       }
 
       if (!game.summary.isNullOrBlank()) {
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("Resumen", style = MaterialTheme.typography.titleSmall)
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          SectionTitle("Resumen")
           Text(game.summary, color = Color(0xFFC9CED8), style = MaterialTheme.typography.bodyMedium)
         }
       }
 
       if (game.videos.isNotEmpty() || game.screenshots.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("Vídeos y capturas", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 20.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          SectionTitle("Vídeos y capturas", Modifier.padding(horizontal = 20.dp))
           LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(game.videos) { v ->
               Box(
-                Modifier.width(200.dp)
-                  .height(112.dp)
-                  .clip(RoundedCornerShape(12.dp))
+                Modifier.width(224.dp)
+                  .height(126.dp)
+                  .clip(RoundedCornerShape(16.dp))
                   .background(Palette.surfaceHigh)
                   .clickable {
                     uriHandler.openUri("https://www.youtube.com/watch?v=${v.youtubeId}")
@@ -479,7 +487,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
                 game.screenshots[i],
                 null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.width(200.dp).height(112.dp).clip(RoundedCornerShape(12.dp)).clickable { viewer = i },
+                modifier = Modifier.width(224.dp).height(126.dp).clip(RoundedCornerShape(16.dp)).clickable { viewer = i },
               )
             }
           }
@@ -487,13 +495,13 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
       }
 
       if (game.similar.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("Parecidos", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 20.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          SectionTitle("Parecidos", Modifier.padding(horizontal = 20.dp))
           LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(game.similar, key = { it.igdbId }) { s ->
-              Column(Modifier.width(80.dp)) {
-                Cover(s.coverUrl, s.name ?: "", Modifier.width(80.dp).aspectRatio(3f / 4f), corner = 10.dp)
-                Text(s.name ?: "", fontSize = 11.sp, maxLines = 2, color = Palette.textMuted, modifier = Modifier.padding(top = 4.dp))
+              Column(Modifier.width(96.dp)) {
+                Cover(s.coverUrl, s.name ?: "", Modifier.width(96.dp).aspectRatio(3f / 4f), corner = 14.dp)
+                Text(s.name ?: "", fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = 2, color = Palette.textMuted, modifier = Modifier.padding(top = 4.dp))
               }
             }
           }
@@ -511,8 +519,9 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
       game.entry?.notes?.takeIf { it.isNotBlank() }?.let {
         Text("Notas: $it", color = Palette.textMuted, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 20.dp))
       }
-      Spacer(Modifier.height(8.dp))
     }
+    // La ficha no lleva barra flotante: basta con el hueco de la del sistema
+    Spacer(Modifier.navigationBarsPadding().height(8.dp))
   }
 
   if (finishDialog) {
@@ -619,12 +628,9 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
 @Composable
 private fun HltbBar(label: String, hours: Double?, max: Double, color: Color) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    Text(label, color = Color(0xFFB4BAC6), fontSize = 12.5.sp, modifier = Modifier.width(118.dp))
-    Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Palette.surfaceHigh)) {
-      val f = if (hours != null && max > 0) (hours / max).toFloat() else 0f
-      Box(Modifier.fillMaxWidth(f).height(8.dp).background(color))
-    }
-    Text(fmtHours(hours), fontWeight = FontWeight.Bold, fontSize = 12.5.sp, modifier = Modifier.width(48.dp))
+    Text(label, color = Color(0xFFD0D3D9), fontSize = 14.sp, modifier = Modifier.width(128.dp))
+    ProgressLine(if (hours != null && max > 0) (hours / max).toFloat() else 0f, color, Modifier.weight(1f), height = 8.dp)
+    Text(fmtHours(hours), fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.width(54.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
   }
 }
 
@@ -671,9 +677,8 @@ fun DealCard(deal: dev.backloginfinito.app.data.Deal) {
   Column(
     Modifier.padding(horizontal = 20.dp)
       .fillMaxWidth()
-      .clip(RoundedCornerShape(16.dp))
+      .clip(RoundedCornerShape(22.dp))
       .background(Palette.surface)
-      .border(1.dp, if (deal.atLow) Palette.good else Palette.outline, RoundedCornerShape(16.dp))
       .clickable(enabled = link != null) {
         link?.let { uriHandler.openUri(it) }
       }

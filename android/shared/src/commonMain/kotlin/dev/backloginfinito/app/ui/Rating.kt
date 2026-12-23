@@ -18,7 +18,6 @@ import androidx.compose.material.icons.automirrored.outlined.StarHalf
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -71,9 +70,6 @@ fun StarRating(value: Int?, onChange: ((Int?) -> Unit)? = null, size: Dp = 32.dp
   }
 }
 
-/** Texto corto de la nota, p. ej. "4,5 ★". */
-fun ratingLabel(value: Int?): String? = value?.let { (if (it % 2 == 0) "${it / 2}" else "${it / 2},5") + " ★" }
-
 /**
  * Al terminar un juego: cómo lo has acabado (historia o 100 %), horas totales, nota y comentario.
  * Las horas vienen rellenas con lo que ya llevas; si las cambias se guardan como manuales.
@@ -100,7 +96,7 @@ fun FinishDialog(
       Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           listOf("terminado" to "Terminado", "completado" to "Completado 100 %", "abandonado" to "Abandonado").forEach { (key, label) ->
-            FilterChip(selected = status == key, onClick = { status = key }, label = { Text(label) })
+            SoftChip(selected = status == key, onClick = { status = key }, label = { Text(label) })
           }
         }
         OutlinedTextField(

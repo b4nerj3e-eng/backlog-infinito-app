@@ -12,11 +12,15 @@ val composeVersion = "1.13.0"
 val ktorVersion = "3.6.2"
 val coilVersion = "3.6.3"
 
+compose.resources { packageOfResClass = "dev.backloginfinito.shared.resources" }
+
 kotlin {
   android {
     namespace = "dev.backloginfinito.shared"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     minSdk = 26
+    // Para la letra Outfit (composeResources/font)
+    androidResources { enable = true }
   }
 
   @OptIn(ExperimentalWasmDsl::class)
@@ -33,6 +37,7 @@ kotlin {
       implementation("org.jetbrains.compose.ui:ui:$composeVersion")
       implementation("org.jetbrains.compose.material3:material3:$composeVersion")
       implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
+      implementation("org.jetbrains.compose.components:components-resources:$composeVersion")
       implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
       implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
       implementation("io.ktor:ktor-client-core:$ktorVersion")

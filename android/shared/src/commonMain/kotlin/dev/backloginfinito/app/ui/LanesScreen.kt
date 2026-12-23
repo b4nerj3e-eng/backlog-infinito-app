@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,7 +43,6 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,15 +84,25 @@ fun LanesScreen() {
 
   var layout by remember { mutableStateOf(app.prefs.lanesLayout) }
 
+  // Los colores del fondo salen del juego que tienes en marcha
+  val ambient = data.value?.let { l -> (playingLanes(l).firstOrNull() ?: l.lanes.firstOrNull { it.current != null })?.current }?.let { it.coverUrl ?: it.backgroundUrl }
+  LaunchedEffect(ambient) { app.ambientUrl = ambient }
+
   PullToRefreshBox(isRefreshing = false, onRefresh = { data.reload() }) {
+    BoxWithConstraints {
+    val wide = maxWidth >= 900.dp
     val lanes = data.value
-    LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
       item {
         ScreenTitle(
           "Carriles",
           subtitle = lanes?.let {
-            "${fmtHours(it.hoursPerDay)} al día · " +
-              (if (it.parallel in 1 until it.lanes.size) "${it.parallel} a la vez de ${it.lanes.size} carriles" else "${it.lanes.size} carriles")
+            listOfNotNull(
+                playingLanes(it).size.takeIf { n -> n > 0 }?.let { n -> "$n jugando" },
+                "${it.pending} pendientes",
+                "${fmtThousands(it.remainingHours)} h",
+              )
+              .joinToString(" · ") + "\nFin del backlog: ${fmtMonthYear(it.endWithFullLanes)} · ${fmtHours(it.hoursPerDay)} al día"
           },
           trailing = {
             LanesLayoutPicker(layout) {
@@ -106,9 +118,19 @@ fun LanesScreen() {
           storeGames.value?.games?.takeIf { it.isNotEmpty() }?.let { news ->
             item { NewPurchasesBanner(news.size) { storeSheet = true } }
           }
-          item { Summary(lanes) { code -> suggestLane = code } }
+          val playing = if (layout == "cards" || layout == "compact") playingLanes(lanes) else emptyList()
+          if (playing.isNotEmpty()) {
+            item(key = "playing") {
+              PlayingCards(playing, withQueue = layout == "cards", onFinish = { finishing = it }, onReorder = { code, ids -> app.run { data.set(app.api.reorder(code, ids)) } })
+            }
+          }
+          item(key = "notice") { NextNotice(lanes) { code -> suggestLane = code } }
+          val waiting = lanes.lanes.filter { it !in playing }.sortedBy { it.waitingUntil ?: "" }
           when (layout) {
-            "compact" -> items(lanes.lanes, key = { it.code }) { lane -> LaneCompactRow(lane, onFinish = { finishing = it }) }
+            "compact" ->
+              item(key = "waiting") {
+                AdaptiveColumns(waiting) { lane, m -> LaneCompactRow(lane, m, onFinish = { finishing = it }) }
+              }
             "covers" ->
               item {
                 // 2 por fila en el móvil; más en pantallas anchas (PC).
@@ -116,7 +138,7 @@ fun LanesScreen() {
                   val cols = (maxWidth / 200.dp).toInt().coerceIn(2, 6)
                   Column {
                     lanes.lanes.chunked(cols).forEach { row ->
-                      Row(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                      Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { lane -> LaneCoverCard(lane, Modifier.weight(1f)) }
                         repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                       }
@@ -126,14 +148,22 @@ fun LanesScreen() {
               }
             "timeline" -> item { LanesTimeline(lanes) }
             else ->
-              items(lanes.lanes, key = { it.code }) { lane ->
+              items(waiting, key = { it.code }) { lane ->
                 LaneCard(lane, onFinish = { finishing = it }, onReorder = { ids -> app.run { data.set(app.api.reorder(lane.code, ids)) } })
               }
+          }
+          // En pantallas anchas cabe también la línea de tiempo
+          if (layout == "compact" && wide) {
+            item(key = "timeline") {
+              SectionTitle("Línea de tiempo", Modifier.padding(start = 20.dp, top = 22.dp, bottom = 4.dp))
+              LanesTimeline(lanes)
+            }
           }
         }
         data.errorMessage != null -> item { ErrorBox(data.errorMessage!!, onRetry = { data.reload() }) }
         else -> item { Loading() }
       }
+    }
     }
   }
 
@@ -185,51 +215,151 @@ fun LanesScreen() {
   }
 }
 
+/** Los carriles que estás jugando ya: los marcados «Jugando ahora» o, si no hay, los que no esperan turno. */
+private fun playingLanes(out: LanesOut): List<LaneOut> {
+  val marked = out.lanes.filter { it.current?.active == true }
+  return marked.ifEmpty { out.lanes.filter { it.current != null && it.waitingUntil == null }.takeIf { it.size <= 3 }.orEmpty() }
+}
+
+/** Reparte los carriles en columnas según lo ancha que sea la pantalla. */
 @Composable
-private fun Summary(lanes: LanesOut, onSuggest: (String) -> Unit) {
-  Column(
-    Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(18.dp))
-      .background(Palette.surface)
-      .border(1.dp, Palette.outline, RoundedCornerShape(18.dp))
-      .padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      Stat("Pendientes", lanes.pending.toString(), Modifier.weight(0.9f))
-      Stat("Quedan", "${fmtThousands(lanes.remainingHours)} h", Modifier.weight(1.1f))
-      Stat("Fin del backlog", fmtMonthYear(lanes.endWithFullLanes), Modifier.weight(1.4f))
-    }
-    lanes.nextToFinish?.let { next ->
-      Row(
-        Modifier.fillMaxWidth()
-          .clip(RoundedCornerShape(12.dp))
-          .background(Palette.warningBg)
-          .clickable { onSuggest(next.code) }
-          .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Icon(Icons.Outlined.Schedule, contentDescription = null, tint = Palette.warning, modifier = Modifier.size(18.dp))
-        Text(
-          "${laneName(next.code)} se libera antes: ${next.game} acaba hacia el ${fmtDate(next.end)}. " +
-            (next.nextUp?.let { up ->
-              val info = listOfNotNull(
-                if (up.code == next.code) "mismo carril" else laneName(up.code).replace("El carril", "carril"),
-                up.subgenre,
-                up.hours?.let { fmtHours(it) },
-                up.end?.let { "hasta el ${fmtDate(it)}" },
-              ).joinToString(" · ")
-              "Entonces empieza ${up.game} ($info)."
-            } ?: next.nextGame?.let { "Luego entra $it." } ?: "No tiene nada en cola."),
-          color = Palette.warning,
-          fontSize = 13.sp,
-          lineHeight = 17.sp,
-          modifier = Modifier.weight(1f),
-        )
-        Text("Sugerir", color = Palette.warning, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+private fun AdaptiveColumns(lanes: List<LaneOut>, content: @Composable (LaneOut, Modifier) -> Unit) {
+  BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    val cols = (maxWidth / 320.dp).toInt().coerceIn(1, 3)
+    Column {
+      lanes.chunked(cols).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+          row.forEach { content(it, Modifier.weight(1f)) }
+          repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+        }
       }
+    }
+  }
+}
+
+/** Los juegos en marcha, cada uno con su imagen: uno solo se ve más grande; si caben, van lado a lado. */
+@Composable
+private fun PlayingCards(
+  lanes: List<LaneOut>,
+  withQueue: Boolean,
+  onFinish: (GameCard) -> Unit,
+  onReorder: (String, List<Int>) -> Unit,
+) {
+  BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    val cols = if (maxWidth >= 600.dp) lanes.size.coerceIn(1, if (maxWidth >= 1000.dp) 3 else 2) else 1
+    val height = if (lanes.size == 1) 270.dp else if (cols > 1) 230.dp else 176.dp
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      lanes.chunked(cols).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+          row.forEach { lane ->
+            Column(Modifier.weight(1f)) {
+              PlayingCard(lane, Modifier.fillMaxWidth().height(height), big = lanes.size == 1, onFinish = onFinish)
+              if (withQueue) LaneQueue(lane, onReorder = { onReorder(lane.code, it) })
+            }
+          }
+          repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PlayingCard(lane: LaneOut, modifier: Modifier, big: Boolean, onFinish: (GameCard) -> Unit) {
+  val app = LocalApp.current
+  val game = lane.current ?: return
+  val color = Palette.parse(lane.color)
+  val shape = RoundedCornerShape(24.dp)
+  val long = game.name.length > 30
+  Box(modifier.clip(shape).border(1.dp, Color.White.copy(alpha = 0.10f), shape).clickable { app.openGame(game.id) }) {
+    Cover(game.backgroundUrl ?: game.coverUrl, game.name, Modifier.fillMaxSize(), corner = 0.dp, showName = false)
+    Box(
+      Modifier.fillMaxSize().background(
+        Brush.verticalGradient(
+          (if (big) 0.3f else 0.08f) to Color.Transparent,
+          (if (big) 0.6f else 0.38f) to Palette.background.copy(alpha = 0.62f),
+          0.8f to Palette.background.copy(alpha = 0.88f),
+          1f to Palette.background.copy(alpha = 0.95f),
+        )
+      )
+    )
+    Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+      Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+          Text(
+            listOfNotNull(lane.code, game.subgenre?.label).joinToString(" · "),
+            color = color,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            game.name,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (big) 24.sp else if (long) 17.5.sp else 20.sp,
+            lineHeight = if (big) 27.sp else if (long) 20.sp else 23.sp,
+            // Los nombres largos se leen enteros
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            listOfNotNull("Quedan ${fmtHours(game.remainingHours)}", game.end?.let { "acaba el ${fmtDayMonth(it)}" }).joinToString(" · "),
+            color = Color(0xFFD8DADF),
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        ActiveButton(game, color)
+        RoundButton(Icons.Outlined.Check, "Terminado", { onFinish(game) }, size = 42.dp, background = Color.White.copy(alpha = 0.18f))
+      }
+      ProgressLine(progressOf(game), color, height = 5.dp)
+    }
+  }
+}
+
+/** Qué carril se libera antes y qué juego empieza entonces. */
+@Composable
+private fun NextNotice(lanes: LanesOut, onSuggest: (String) -> Unit) {
+  val next = lanes.nextToFinish ?: return
+  val app = LocalApp.current
+  val color = Palette.parse(lanes.lanes.firstOrNull { it.code == next.code }?.color)
+  Row(
+    Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(22.dp))
+      .background(color.copy(alpha = 0.13f))
+      .clickable(enabled = next.nextUp?.gameId != null) { next.nextUp?.gameId?.let { app.openGame(it) } }
+      .padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Icon(Icons.Outlined.Schedule, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text("${next.code} se libera hacia el ${fmtDayMonth(next.end)}", color = Color(0xFFD8DADF), fontSize = 12.5.sp)
+      Text(
+        (next.nextUp?.game ?: next.nextGame)?.let { "Luego, $it" } ?: "No hay nada en cola",
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        lineHeight = 18.sp,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+      )
+      next.nextUp?.let { up ->
+        Text(
+          listOfNotNull(up.code, up.subgenre, up.hours?.let { fmtHours(it) }, up.end?.let { "hasta el ${fmtDate(it)}" }).joinToString(" · "),
+          color = Palette.textMuted,
+          fontSize = 12.sp,
+          lineHeight = 15.sp,
+        )
+      }
+    }
+    Box(
+      Modifier.height(38.dp).clip(RoundedCornerShape(50)).background(color).clickable { onSuggest(next.code) }.padding(horizontal = 15.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Text("Sugerir", color = Palette.background, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1, softWrap = false)
     }
   }
 }
@@ -237,33 +367,23 @@ private fun Summary(lanes: LanesOut, onSuggest: (String) -> Unit) {
 private fun laneName(code: String) = code.removePrefix("C").toIntOrNull()?.let { "El carril $it" } ?: "El carril $code"
 
 @Composable
-private fun Stat(label: String, value: String, modifier: Modifier) {
-  Column(modifier) {
-    Text(label, color = Palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(value, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-  }
-}
-
-@Composable
 private fun LaneCard(lane: LaneOut, onFinish: (GameCard) -> Unit, onReorder: (List<Int>) -> Unit) {
   val app = LocalApp.current
   val color = Palette.parse(lane.color)
-  var expanded by remember { mutableStateOf(false) }
   val current = lane.current
   val queue = lane.items.filter { !it.done }
 
   Column(
-    Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
+    Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
       .fillMaxWidth()
-      .clip(RoundedCornerShape(16.dp))
+      .clip(RoundedCornerShape(22.dp))
       .background(Palette.surface)
-      .border(1.dp, Palette.outline, RoundedCornerShape(16.dp))
   ) {
     Row(
       Modifier.fillMaxWidth().clickable(enabled = current != null) { current?.let { app.openGame(it.id) } }.padding(12.dp),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Cover(current?.coverUrl, current?.name ?: lane.code, Modifier.width(62.dp).height(84.dp))
+      Cover(current?.coverUrl, current?.name ?: lane.code, Modifier.width(72.dp).height(96.dp))
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           Dot(color)
@@ -276,7 +396,7 @@ private fun LaneCard(lane: LaneOut, onFinish: (GameCard) -> Unit, onReorder: (Li
           Text("Carril libre", style = MaterialTheme.typography.titleSmall)
           Text("Elige algo de la Reserva o la Wishlist.", color = Palette.textMuted, fontSize = 12.sp)
         } else {
-          Text(current.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(current.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
           Text(
             listOfNotNull(
               current.platform,
@@ -304,28 +424,7 @@ private fun LaneCard(lane: LaneOut, onFinish: (GameCard) -> Unit, onReorder: (Li
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
-          val clashing = queue.filter { it.clashes.isNotEmpty() }
-          if (clashing.isNotEmpty()) {
-            // En amarillo y con ⚠: juegos de este carril que coinciden en el tiempo con otro
-            // del mismo subgénero en otro carril. Ocultos tras un botón.
-            var showClashes by remember { mutableStateOf(false) }
-            Text(
-              "⚠ ${clashing.size} " + (if (clashing.size == 1) "aviso" else "avisos") + " de subgénero " + if (showClashes) "▴" else "▾",
-              color = Palette.warning,
-              fontSize = 11.5.sp,
-              fontWeight = FontWeight.SemiBold,
-              modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp)).clickable { showClashes = !showClashes }.padding(vertical = 2.dp),
-            )
-            if (showClashes) clashing.forEach { g ->
-              val c = g.clashes.first()
-              Text(
-                "⚠ ${g.name} se juega a la vez que ${c.game} (${c.lane})" + (c.family?.let { ", los dos de $it" } ?: ", mismo subgénero"),
-                color = Palette.warning,
-                fontSize = 11.5.sp,
-                modifier = Modifier.padding(top = 2.dp),
-              )
-            }
-          }
+          ClashNotice(queue)
         }
       }
     }
@@ -347,6 +446,18 @@ private fun LaneCard(lane: LaneOut, onFinish: (GameCard) -> Unit, onReorder: (Li
         }
       }
     }
+    LaneQueue(lane, onReorder)
+  }
+}
+
+/** «Cola: 8 · 287 h…» que se despliega para ordenarla o quitar juegos. */
+@Composable
+private fun LaneQueue(lane: LaneOut, onReorder: (List<Int>) -> Unit) {
+  val app = LocalApp.current
+  val color = Palette.parse(lane.color)
+  val queue = lane.items.filter { !it.done }
+  var expanded by remember { mutableStateOf(false) }
+  Column {
     TextButton(
       onClick = { expanded = !expanded },
       modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
@@ -367,6 +478,32 @@ private fun LaneCard(lane: LaneOut, onFinish: (GameCard) -> Unit, onReorder: (Li
     }
     if (expanded) {
       QueueList(queue, color, onReorder, onRemove = { item -> app.run { app.api.removeFromLane(item.itemId!!); app.changed() } })
+    }
+  }
+}
+
+/** Juegos de este carril que coinciden en el tiempo con otro del mismo subgénero. */
+@Composable
+private fun ClashNotice(queue: List<GameCard>) {
+  Column {
+    val clashing = queue.filter { it.clashes.isNotEmpty() }
+    if (clashing.isNotEmpty()) {
+      // En amarillo: juegos de este carril que coinciden en el tiempo con otro
+      // del mismo subgénero en otro carril. Ocultos tras un botón.
+      var showClashes by remember { mutableStateOf(false) }
+      WarningText(
+        "${clashing.size} " + (if (clashing.size == 1) "aviso" else "avisos") + " de subgénero",
+        Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp)).clickable { showClashes = !showClashes }.padding(vertical = 2.dp),
+        trailing = if (showClashes) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+        bold = true,
+      )
+      if (showClashes) clashing.forEach { g ->
+        val c = g.clashes.first()
+        WarningText(
+          "${g.name} se juega a la vez que ${c.game} (${c.lane})" + (c.family?.let { ", los dos de $it" } ?: ", mismo subgénero"),
+          Modifier.padding(top = 2.dp),
+        )
+      }
     }
   }
 }
@@ -392,7 +529,7 @@ private fun QueueList(
         val clash = item.clashes.isNotEmpty()
         Column(Modifier.weight(1f)) {
           Text(
-            (if (clash) "⚠ " else "") + item.name,
+            item.name,
             color = if (clash) Palette.warning else Color.Unspecified,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
@@ -500,7 +637,7 @@ private fun lanes(out: LanesOut?, game: GameCard): String? =
 @Composable
 private fun NewPurchasesBanner(count: Int, onOpen: () -> Unit) {
   Row(
-    Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+    Modifier.padding(horizontal = 20.dp, vertical = 5.dp)
       .fillMaxWidth()
       .clip(RoundedCornerShape(14.dp))
       .background(Palette.surfaceHigh)
@@ -572,7 +709,7 @@ private val laneLayouts =
 private fun LanesLayoutPicker(value: String, onPick: (String) -> Unit) {
   var open by remember { mutableStateOf(false) }
   Box {
-    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.surface).clickable { open = true }.padding(9.dp)) {
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(50)).background(Palette.glass).clickable { open = true }, contentAlignment = Alignment.Center) {
       Icon(
         when (value) {
           "compact" -> Icons.AutoMirrored.Outlined.ViewList
@@ -605,77 +742,84 @@ private fun progressOf(card: GameCard?): Float {
 }
 
 @Composable
-private fun LaneCompactRow(lane: LaneOut, onFinish: (GameCard) -> Unit) {
+private fun LaneCompactRow(lane: LaneOut, modifier: Modifier, onFinish: (GameCard) -> Unit) {
   val app = LocalApp.current
   val color = Palette.parse(lane.color)
   val current = lane.current
   Row(
-    Modifier.padding(horizontal = 16.dp, vertical = 3.dp)
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(12.dp))
-      .background(Palette.surface)
-      .clickable(enabled = current != null) { current?.let { app.openGame(it.id) } }
-      .padding(end = 4.dp),
+    modifier.clip(RoundedCornerShape(14.dp)).clickable(enabled = current != null) { current?.let { app.openGame(it.id) } }.padding(vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Box(Modifier.width(4.dp).height(60.dp).background(color))
-    Spacer(Modifier.width(10.dp))
-    Cover(current?.coverUrl, current?.name ?: lane.code, Modifier.width(36.dp).height(48.dp), corner = 6.dp, showName = false)
-    Spacer(Modifier.width(10.dp))
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(lane.code, color = color, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-        Spacer(Modifier.width(6.dp))
-        Text(current?.name ?: "Vacío", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
-      LinearProgressIndicator(
-        progress = { progressOf(current) },
-        color = color,
-        trackColor = Palette.surfaceHigh,
-        drawStopIndicator = {},
-        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
-      )
+    Cover(current?.coverUrl, current?.name ?: lane.code, Modifier.width(48.dp).height(64.dp), corner = 10.dp, showName = false)
+    Spacer(Modifier.width(12.dp))
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       Text(
-        // Corto para que quepa en una línea: «5 ene → 13 mar 2027 · cola 8».
-        listOfNotNull(
-            when {
-              current?.end == null -> null
-              lane.waitingUntil != null -> "${fmtDayMonth(lane.waitingUntil)} → ${fmtDate(current.end)}"
-              else -> "fin ${fmtDate(current.end)}"
-            },
-            "cola ${lane.pending}",
-          )
-          .joinToString(" · "),
-        color = Palette.textMuted,
-        fontSize = 11.5.sp,
-        maxLines = 1,
+        current?.name ?: "Carril libre",
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.5.sp,
+        lineHeight = 18.5.sp,
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis,
       )
+      Row {
+        Text(lane.code, color = color, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+          when {
+            current?.end == null -> "cola ${lane.pending}"
+            lane.waitingUntil != null -> "${fmtDayMonth(lane.waitingUntil)} → ${fmtDate(current.end)}"
+            else -> "fin ${fmtDate(current.end)}"
+          },
+          color = Palette.textMuted,
+          fontSize = 13.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      val p = progressOf(current)
+      if (p > 0f) ProgressLine(p, color, height = 3.dp)
     }
     if (current != null) {
       ActiveToggle(current, compact = true)
-      IconButton(onClick = { onFinish(current) }) { Icon(Icons.Outlined.Check, contentDescription = "Terminado", tint = Palette.textMuted) }
+      IconButton(onClick = { onFinish(current) }, modifier = Modifier.size(42.dp)) {
+        Icon(Icons.Outlined.Check, contentDescription = "Terminado", tint = Palette.textMuted)
+      }
     }
   }
 }
+
+/** Botón redondo de «Jugando ahora» de las tarjetas grandes: relleno si está marcado. */
+@Composable
+private fun ActiveButton(card: GameCard, color: Color) {
+  val app = LocalApp.current
+  RoundButton(
+    Icons.Filled.PlayArrow,
+    if (card.active) "Jugando ahora (quitar)" else "Jugando ahora",
+    onClick = { toggleActive(app, card) },
+    size = 42.dp,
+    background = if (card.active) color else Color.White.copy(alpha = 0.18f),
+    tint = if (card.active) Palette.background else Palette.text,
+  )
+}
+
+private fun toggleActive(app: AppState, card: GameCard) =
+  app.run {
+    app.api.setActive(card.id, !card.active)
+    app.changed()
+    app.toast(if (card.active) "${card.name} ya no sale en Hoy" else "${card.name} saldrá en Hoy")
+  }
 
 /** «Jugando ahora»: los juegos marcados salen en Hoy (Relleno). Puede haber varios. */
 @Composable
 private fun ActiveToggle(card: GameCard, compact: Boolean = false) {
   val app = LocalApp.current
-  val toggle = {
-    app.run {
-      app.api.setActive(card.id, !card.active)
-      app.changed()
-      app.toast(if (card.active) "${card.name} ya no sale en Hoy" else "${card.name} saldrá en Hoy")
-    }
-  }
+  val toggle = { toggleActive(app, card) }
   if (compact) {
-    IconButton(onClick = { toggle() }) {
+    IconButton(onClick = { toggle() }, modifier = Modifier.size(42.dp)) {
       Icon(Icons.Outlined.PlayArrow, contentDescription = "Jugando ahora", tint = if (card.active) Palette.good else Palette.textQuiet)
     }
   } else {
-    androidx.compose.material3.FilterChip(
+    SoftChip(
       selected = card.active,
       onClick = { toggle() },
       label = { Text(if (card.active) "Jugando ahora" else "Jugar ahora", fontSize = 12.5.sp, maxLines = 1, softWrap = false) },
@@ -751,11 +895,10 @@ private fun LanesTimeline(lanes: LanesOut) {
     }
   }
   Column(
-    Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+    Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
       .fillMaxWidth()
       .clip(RoundedCornerShape(16.dp))
       .background(Palette.surface)
-      .border(1.dp, Palette.outline, RoundedCornerShape(16.dp))
       .padding(vertical = 10.dp)
   ) {
     val scroll = rememberScrollState()
@@ -848,14 +991,14 @@ private fun LanesTimeline(lanes: LanesOut) {
 @Composable
 private fun AlertBanner(a: dev.backloginfinito.app.data.AlertOut) {
   Column(
-    Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+    Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
       .fillMaxWidth()
       .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
       .background(Palette.warningBg)
       .padding(14.dp),
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    Text("⚠ ${a.title}", color = Palette.warning, fontWeight = FontWeight.Bold)
+    WarningText(a.title, bold = true, fontSize = 15.sp)
     Text(a.text, color = Palette.text, fontSize = 12.5.sp)
   }
 }

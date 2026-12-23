@@ -2,6 +2,7 @@ package dev.backloginfinito.app.ui
 
 import androidx.compose.foundation.layout.widthIn
 
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.CheckCircle
 
 import androidx.compose.foundation.border
@@ -47,10 +48,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -85,7 +83,7 @@ private val layouts =
 
 private val wishlistSorts = listOf("price" to "Precio", "cut" to "Descuento")
 
-private val sorts = listOf("hltb" to "HLTB", "remaining" to "Horas restantes", "name" to "Nombre", "release" to "Lanzamiento", "added" to "Fecha de alta", "completed" to "Fecha de terminado", "rating" to "Nota")
+private val sorts = listOf("hltb" to "Duración", "remaining" to "Horas restantes", "name" to "Nombre", "release" to "Lanzamiento", "added" to "Fecha de alta", "completed" to "Fecha de terminado", "rating" to "Nota")
 
 @Composable
 fun CollectionScreen() {
@@ -95,6 +93,7 @@ fun CollectionScreen() {
   var editing by remember { mutableStateOf<GameDetail?>(null) }
   val selection = remember { Selection() }
   var bulkOpen by remember { mutableStateOf(false) }
+  var sizeOpen by rememberSaveable { mutableStateOf(false) }
   var layout by remember { mutableStateOf(app.prefs.collectionLayout) }
   val isList = layout == "list" || layout == "detail"
 
@@ -159,34 +158,33 @@ fun CollectionScreen() {
     state = grid,
     columns =
       if (!isList) GridCells.Fixed(columns) else GridCells.Fixed(3),
-    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = LocalBottomSpace.current),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item(span = { GridItemSpan(maxLineSpan) }) {
       Column {
         ScreenTitle(
           "Colección",
-          inset = 4.dp,
-          subtitle = data.value?.let { "${it.count} juegos · ${fmtThousands(it.hours)} h restantes" },
+          inset = 0.dp,
+          subtitle = data.value?.let { "${it.count} juegos · ${fmtThousands(it.hours)} h por jugar" },
           trailing = {
-            androidx.compose.material3.IconButton(onClick = {
-              if (searchOpen) query = ""
-              searchOpen = !searchOpen
-            }) {
-              Icon(
-                if (searchOpen) androidx.compose.material.icons.Icons.Outlined.Close else androidx.compose.material.icons.Icons.Outlined.Search,
-                contentDescription = if (searchOpen) "Cerrar búsqueda" else "Buscar en tu colección",
-              )
-            }
+            RoundButton(
+              if (searchOpen) androidx.compose.material.icons.Icons.Outlined.Close else androidx.compose.material.icons.Icons.Outlined.Search,
+              if (searchOpen) "Cerrar búsqueda" else "Buscar en tu colección",
+              onClick = {
+                if (searchOpen) query = ""
+                searchOpen = !searchOpen
+              },
+            )
           },
         )
         if (searchOpen) {
           val focus = remember { androidx.compose.ui.focus.FocusRequester() }
           LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
           Row(
-            Modifier.fillMaxWidth().padding(bottom = 4.dp).height(40.dp).clip(RoundedCornerShape(20.dp))
-              .background(Palette.surface).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().padding(bottom = 6.dp).height(46.dp).clip(RoundedCornerShape(50))
+              .background(Palette.glass).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
@@ -211,7 +209,7 @@ fun CollectionScreen() {
         }
         Row(
           Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           views.forEach { (key, label) ->
             Chip(label, selected = search.length < 2 && listId == null && view == key) {
@@ -228,23 +226,22 @@ fun CollectionScreen() {
           }
         }
         Row(
-          Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 4.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Picker("Agrupar", groups, group) { setOrder(g = it) }
           Picker("Ordenar", if (view == "wishlist" && listId == null) sorts + wishlistSorts else sorts, sort) { setOrder(s = it) }
-          Box(
-            Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.surface).clickable { setOrder(d = !desc) }.padding(9.dp)
-          ) {
+          Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).clickable { setOrder(d = !desc) }, contentAlignment = Alignment.Center) {
             Icon(
               if (desc) Icons.Outlined.ArrowDownward else Icons.Outlined.ArrowUpward,
               contentDescription = if (desc) "Descendente" else "Ascendente",
-              tint = Palette.text,
+              tint = Palette.textMuted,
+              modifier = Modifier.size(20.dp),
             )
           }
           if (finishedToggle) {
-            androidx.compose.material3.FilterChip(
+            SoftChip(
               selected = showFinished,
               onClick = {
                 showFinished = !showFinished
@@ -262,14 +259,13 @@ fun CollectionScreen() {
             app.prefs.collectionLayout = it
           }
           if (!isList) {
-            CoverSizeBar(
-              columns = columns,
-              range = colRange,
-              width = if (wide) 200.dp else 120.dp,
-              onChange = { columns = it },
-              onDone = { saveSize() },
-            )
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).clickable { sizeOpen = !sizeOpen }, contentAlignment = Alignment.Center) {
+              Icon(Icons.Outlined.Tune, contentDescription = "Tamaño de las carátulas", tint = if (sizeOpen) Palette.text else Palette.textMuted, modifier = Modifier.size(21.dp))
+            }
           }
+        }
+        if (!isList && sizeOpen) {
+          CoverSizeBar(columns = columns, range = colRange, onChange = { columns = it }, onDone = { saveSize() })
         }
       }
     }
@@ -294,9 +290,9 @@ fun CollectionScreen() {
         out.groups.forEach { g ->
           if (group != "none") {
             item(span = { GridItemSpan(maxLineSpan) }, key = "h-${g.key}") {
-              Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
-                Text(g.key, style = MaterialTheme.typography.titleMedium, fontSize = 17.sp)
-                Text("  ${g.count}", color = Palette.textQuiet, fontSize = 13.sp)
+              Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle(g.key)
+                Text("  ${g.count}", color = Palette.textMuted, fontSize = 14.sp)
                 Box(Modifier.weight(1f))
                 Text("${fmtThousands(g.hours)} h", color = Palette.textMuted, fontSize = 12.sp)
               }
@@ -325,7 +321,7 @@ fun CollectionScreen() {
     }
   }
   if (selection.active) {
-    Box(Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp)) {
+    Box(Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).padding(bottom = LocalBottomSpace.current - 12.dp)) {
       SelectionBar(selection, data.value?.groups.orEmpty().flatMap { it.items }) {
         if (selection.ids.size == 1) app.run { editing = app.api.game(selection.ids.first()); selection.clear() } else bulkOpen = true
       }
@@ -345,16 +341,10 @@ fun CollectionScreen() {
 
 @Composable
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
-  FilterChip(
+  SoftChip(
     selected = selected,
     onClick = onClick,
     label = { Text(label) },
-    colors =
-      FilterChipDefaults.filterChipColors(
-        selectedContainerColor = Palette.text,
-        selectedLabelColor = Palette.background,
-        labelColor = Color(0xFFC9CED8),
-      ),
   )
 }
 
@@ -363,10 +353,10 @@ private fun Picker(label: String, options: List<Pair<String, String>>, value: St
   var open by remember { mutableStateOf(false) }
   Box {
     Row(
-      Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.surface).clickable { open = true }.padding(horizontal = 12.dp, vertical = 9.dp),
+      Modifier.clip(RoundedCornerShape(50)).clickable(onClickLabel = label) { open = true }.padding(vertical = 9.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text("$label: ${options.firstOrNull { it.first == value }?.second ?: value}", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+      Text(options.firstOrNull { it.first == value }?.second ?: value, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
       Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = Palette.textMuted)
     }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -388,23 +378,8 @@ private fun Picker(label: String, options: List<Pair<String, String>>, value: St
 fun GameTile(card: GameCard, deal: Deal? = null, selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
   Column(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
     Box {
-      Cover(card.coverUrl, card.name, Modifier.fillMaxWidth().aspectRatio(3f / 4f), corner = 12.dp)
+      Cover(card.coverUrl, card.name, Modifier.fillMaxWidth().aspectRatio(3f / 4f))
       if (selected) SelectedMark(Modifier.matchParentSize())
-      val hours = card.hltbMain ?: card.estimateHours
-      if (hours != null) {
-        Text(
-          fmtHours(hours),
-          color = Palette.text,
-          fontSize = 11.sp,
-          fontWeight = FontWeight.Bold,
-          modifier =
-            Modifier.align(Alignment.TopEnd)
-              .padding(6.dp)
-              .clip(RoundedCornerShape(8.dp))
-              .background(Palette.background.copy(alpha = 0.82f))
-              .padding(horizontal = 7.dp, vertical = 3.dp),
-        )
-      }
       deal?.price?.let { price ->
         Text(
           (deal.cut?.takeIf { it > 0 }?.let { "-$it% " } ?: "") + fmtMoney(price, deal.currency),
@@ -415,20 +390,28 @@ fun GameTile(card: GameCard, deal: Deal? = null, selected: Boolean = false, onLo
           modifier =
             Modifier.align(Alignment.BottomStart)
               .padding(6.dp)
-              .clip(RoundedCornerShape(8.dp))
+              .clip(RoundedCornerShape(50))
               .background(if (deal.atLow) Palette.good else Palette.warning)
               .padding(horizontal = 7.dp, vertical = 3.dp),
         )
       }
     }
-    Text(card.name, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(
-      listOfNotNull(card.platform, card.tags.firstOrNull { it in setOf("Pausa", "PSPlus", "SteamDeck") }).joinToString(" · "),
-      color = card.platform?.let { chipColor(it) } ?: Palette.textMuted,
-      fontSize = 11.sp,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
+    Column(Modifier.padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      Text(card.name, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Text(
+        listOfNotNull(
+            (card.hltbMain ?: card.estimateHours)?.let { fmtHours(it) },
+            card.platform,
+            card.tags.firstOrNull { it in setOf("Pausa", "PSPlus", "SteamDeck") },
+          )
+          .joinToString(" · "),
+        color = Palette.textMuted,
+        fontSize = 12.sp,
+        lineHeight = 15.sp,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
   }
 }
 
@@ -436,7 +419,7 @@ fun GameTile(card: GameCard, deal: Deal? = null, selected: Boolean = false, onLo
 private fun LayoutPicker(value: String, onPick: (String) -> Unit) {
   var open by remember { mutableStateOf(false) }
   Box {
-    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.surface).clickable { open = true }.padding(9.dp)) {
+    Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).clickable { open = true }, contentAlignment = Alignment.Center) {
       Icon(
         when (value) {
           "list" -> Icons.AutoMirrored.Outlined.ViewList
@@ -444,7 +427,8 @@ private fun LayoutPicker(value: String, onPick: (String) -> Unit) {
           else -> Icons.Outlined.ViewModule
         },
         contentDescription = "Vista",
-        tint = Palette.text,
+        tint = Palette.textMuted,
+        modifier = Modifier.size(22.dp),
       )
     }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -470,8 +454,8 @@ fun GameRow(card: GameCard, compact: Boolean, deal: Deal? = null, selected: Bool
     Modifier.fillMaxWidth()
       .clip(RoundedCornerShape(12.dp))
       .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-      .background(if (selected) Palette.accent.copy(alpha = 0.22f) else if (compact) Color.Transparent else Palette.surface)
-      .padding(horizontal = if (compact) 2.dp else 10.dp, vertical = if (compact) 4.dp else 10.dp),
+      .background(if (selected) Palette.accent.copy(alpha = 0.22f) else Color.Transparent)
+      .padding(horizontal = 2.dp, vertical = if (compact) 4.dp else 6.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -535,7 +519,6 @@ fun GameRow(card: GameCard, compact: Boolean, deal: Deal? = null, selected: Bool
 private fun CoverSizeBar(
   columns: Int,
   range: IntRange,
-  width: androidx.compose.ui.unit.Dp,
   onChange: (Int) -> Unit,
   onDone: () -> Unit,
 ) {
@@ -545,7 +528,7 @@ private fun CoverSizeBar(
     onDone()
   }
   Row(
-    Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(horizontal = 2.dp),
+    Modifier.widthIn(max = 360.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(Palette.glass).padding(horizontal = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     androidx.compose.material3.IconButton(onClick = { nudge(false) }, modifier = Modifier.size(36.dp)) {
@@ -563,7 +546,7 @@ private fun CoverSizeBar(
           activeTrackColor = Palette.accent.copy(alpha = 0.75f),
           inactiveTrackColor = Palette.surfaceHigh,
         ),
-      modifier = Modifier.width(width).height(28.dp),
+      modifier = Modifier.weight(1f).height(28.dp),
     )
     androidx.compose.material3.IconButton(onClick = { nudge(true) }, modifier = Modifier.size(36.dp)) {
       Icon(Icons.Outlined.GridView, contentDescription = "Carátulas más grandes", tint = Palette.textMuted, modifier = Modifier.size(22.dp))
@@ -577,9 +560,9 @@ private fun CoverSizeBar(
 internal fun SelectedMark(modifier: Modifier) {
   Box(
     modifier
-      .clip(RoundedCornerShape(12.dp))
+      .clip(RoundedCornerShape(14.dp))
       .background(Palette.accent.copy(alpha = 0.28f))
-      .border(3.dp, Palette.accent, RoundedCornerShape(12.dp))
+      .border(3.dp, Palette.accent, RoundedCornerShape(14.dp))
   ) {
     androidx.compose.material3.Icon(
       androidx.compose.material.icons.Icons.Outlined.CheckCircle,

@@ -49,22 +49,21 @@ private val chipPalette =
 
 fun chipColor(name: String): Color = chipPalette[abs(name.trim().lowercase().hashCode()) % chipPalette.size]
 
-/** Píldora con el color propio de su nombre. */
+/** Etiqueta en forma de píldora (plataforma, tienda, #etiqueta…). */
 @Composable
 fun ColorPill(text: String, small: Boolean = false, onClick: (() -> Unit)? = null) {
-  val c = chipColor(text)
   Text(
     text,
-    color = c,
-    fontSize = if (small) 11.sp else 12.sp,
+    color = Palette.text,
+    fontSize = if (small) 11.5.sp else 13.sp,
     fontWeight = FontWeight.Medium,
     maxLines = 1,
     overflow = TextOverflow.Ellipsis,
     modifier =
-      Modifier.clip(RoundedCornerShape(8.dp))
-        .background(c.copy(alpha = 0.16f))
+      Modifier.clip(RoundedCornerShape(50))
+        .background(Palette.glass)
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-        .padding(horizontal = if (small) 7.dp else 10.dp, vertical = if (small) 3.dp else 5.dp),
+        .padding(horizontal = if (small) 9.dp else 13.dp, vertical = if (small) 3.dp else 6.dp),
   )
 }
 

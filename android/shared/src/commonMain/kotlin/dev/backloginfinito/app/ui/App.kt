@@ -10,10 +10,19 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.outlined.Settings
 import dev.backloginfinito.app.platform.PlatformBackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.key
 import androidx.compose.ui.input.pointer.pointerInput
@@ -28,9 +37,6 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -68,6 +74,8 @@ class AppState(
   var version by mutableIntStateOf(0)
   /** Imagen de fondo elegida en Ajustes > Apariencia. */
   var backdropMode by mutableStateOf(prefs.backdrop)
+  /** Imagen del juego en marcha: en Carriles tiñe el fondo con sus colores, difuminada. */
+  var ambientUrl by mutableStateOf<String?>(null)
 
   fun openGame(id: Int) = stack.add(id)
 
@@ -193,42 +201,27 @@ fun BacklogApp() {
         // En pantallas anchas (web en el PC): menú lateral y contenido centrado en vez de pestañas abajo
         val wide = maxWidth >= 900.dp
         Scaffold(
-          containerColor = if (app.backdropMode != "none") androidx.compose.ui.graphics.Color.Transparent else Palette.background,
+          containerColor = androidx.compose.ui.graphics.Color.Transparent,
           contentColor = Palette.text,
-          snackbarHost = { SnackbarHost(snackbar) },
-          bottomBar = {
-            if (!wide && app.stack.isEmpty()) {
-              NavigationBar(containerColor = Palette.surface) {
-                tabs.forEachIndexed { i, tab ->
-                  NavigationBarItem(
-                    selected = app.tab == i || (app.tab == SETTINGS_TAB && i == 4),
-                    onClick = { app.tab = i },
-                    icon = { Icon(tab.icon, contentDescription = null) },
-                    label = { Text(tab.label, maxLines = 1, softWrap = false, fontSize = 11.sp) },
-                    colors =
-                      NavigationBarItemDefaults.colors(
-                        selectedIconColor = Palette.text,
-                        selectedTextColor = Palette.text,
-                        unselectedIconColor = Palette.textQuiet,
-                        unselectedTextColor = Palette.textQuiet,
-                        indicatorColor = Palette.surfaceHigh,
-                      ),
-                  )
-                }
-              }
-            }
+          snackbarHost = {
+            SnackbarHost(
+              snackbar,
+              Modifier.navigationBarsPadding().padding(bottom = if (!wide && app.stack.isEmpty()) NAV_HEIGHT + 20.dp else 8.dp),
+            )
           },
           contentWindowInsets = WindowInsets(0),
         ) { padding ->
           androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().padding(padding)) {
             if (wide) SideMenu(app)
             Box(
-              Modifier.weight(1f).fillMaxHeight().statusBarsPadding(),
+              Modifier.weight(1f).fillMaxHeight(),
               contentAlignment = Alignment.TopCenter,
             ) {
               Box((if (wide) Modifier.widthIn(max = 1240.dp) else Modifier).fillMaxSize()) {
                 // La pestaña sigue viva debajo de la ficha, para que al volver conserve la posición.
-                Box(Modifier.fillMaxSize()) {
+                val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                CompositionLocalProvider(LocalBottomSpace provides systemBottom + if (wide) 24.dp else NAV_HEIGHT + 32.dp) {
+                Box(Modifier.fillMaxSize().statusBarsPadding()) {
                   when (app.tab) {
                     0 -> LanesScreen()
                     1 -> CollectionScreen()
@@ -244,6 +237,10 @@ fun BacklogApp() {
                       )
                   }
                 }
+                }
+                if (!wide) {
+                  FloatingNav(app, Modifier.align(Alignment.BottomCenter))
+                }
                 val top = app.stack.lastOrNull()
                 if (top != null) {
                   Box(
@@ -254,7 +251,9 @@ fun BacklogApp() {
                     key(top) {
                       val filter = app.filters[top]
                       if (top < 0 && filter != null) {
-                        FilteredGamesScreen(filter, onBack = { app.stack.removeAt(app.stack.lastIndex) })
+                        Box(Modifier.statusBarsPadding()) {
+                          FilteredGamesScreen(filter, onBack = { app.stack.removeAt(app.stack.lastIndex) })
+                        }
                       } else {
                         GameScreen(gameId = top, onBack = { app.stack.removeAt(app.stack.lastIndex) })
                       }
@@ -271,13 +270,70 @@ fun BacklogApp() {
 }
 
 
+private val NAV_HEIGHT = 62.dp
+
+/** Barra de pestañas flotante: solo la elegida enseña su nombre. */
+@Composable
+private fun FloatingNav(app: AppState, modifier: Modifier) {
+  val pill = androidx.compose.foundation.shape.RoundedCornerShape(50)
+  Box(
+    modifier
+      .fillMaxWidth()
+      .background(
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+          0f to Palette.background.copy(alpha = 0f),
+          0.6f to Palette.background.copy(alpha = 0.9f),
+          1f to Palette.background,
+        )
+      )
+      .navigationBarsPadding()
+      .padding(top = 26.dp, bottom = 10.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    androidx.compose.foundation.layout.Row(
+      Modifier.height(NAV_HEIGHT)
+        .clip(pill)
+        .background(Palette.surfaceHigh)
+        .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.07f), pill)
+        .padding(6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
+    ) {
+      tabs.forEachIndexed { i, tab ->
+        val on = app.tab == i || (app.tab == SETTINGS_TAB && i == 4)
+        androidx.compose.foundation.layout.Row(
+          Modifier.fillMaxHeight()
+            .clip(pill)
+            .background(if (on) Palette.text else androidx.compose.ui.graphics.Color.Transparent)
+            .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab) { app.tab = i }
+            .animateContentSize()
+            .padding(horizontal = if (on) 16.dp else 13.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(tab.icon, contentDescription = if (on) null else tab.label, tint = if (on) Palette.background else Palette.textMuted)
+          if (on) {
+            Text(
+              tab.label,
+              color = Palette.background,
+              fontSize = 14.sp,
+              fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+              maxLines = 1,
+              softWrap = false,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
 /** Menú lateral de la web en pantallas anchas. */
 @Composable
 private fun SideMenu(app: AppState) {
   androidx.compose.foundation.layout.Column(
     Modifier.width(232.dp)
       .fillMaxHeight()
-      .background(Palette.surface)
       .padding(horizontal = 14.dp, vertical = 22.dp),
     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
   ) {
@@ -308,13 +364,13 @@ private fun SideItem(label: String, icon: ImageVector, selected: Boolean, onClic
   val hovered by source.collectIsHoveredAsState()
   val bg =
     when {
-      selected -> Palette.surfaceHigh
-      hovered -> Palette.surfaceHigh.copy(alpha = 0.55f)
+      selected -> Palette.text
+      hovered -> Palette.glass
       else -> androidx.compose.ui.graphics.Color.Transparent
     }
   androidx.compose.foundation.layout.Row(
     Modifier.fillMaxWidth()
-      .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+      .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
       .background(bg)
       .hoverable(source)
       .clickable(interactionSource = source, indication = null, onClick = onClick)
@@ -322,39 +378,54 @@ private fun SideItem(label: String, icon: ImageVector, selected: Boolean, onClic
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
   ) {
-    if (selected) {
-      Box(Modifier.width(3.dp).height(18.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp)).background(Palette.accent))
-    }
-    Icon(icon, contentDescription = null, tint = if (selected || hovered) Palette.text else Palette.textQuiet)
+    Icon(icon, contentDescription = null, tint = if (selected) Palette.background else if (hovered) Palette.text else Palette.textMuted)
     Text(
       label,
-      color = if (selected || hovered) Palette.text else Palette.textMuted,
-      fontSize = 14.5.sp,
+      color = if (selected) Palette.background else if (hovered) Palette.text else Palette.textMuted,
+      fontSize = 15.sp,
       fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
     )
   }
 }
 
 
-/** Imagen de fondo a pantalla completa, oscurecida para que se lea bien el contenido. */
+/**
+ * Fondo de la app: tu imagen elegida en Ajustes, nítida arriba y fundida con el color del tema.
+ * En Carriles las tarjetas ya enseñan la imagen de cada juego, así que ahí va difuminada.
+ */
 @Composable
 private fun Backdrop(app: AppState) {
   val mode = app.backdropMode
   androidx.compose.runtime.SideEffect { Palette.translucent = mode != "none" }
-  if (mode == "none") return
-  val data = rememberLoad(mode) { app.api.backdrop(mode) }
-  val url = data.value?.url ?: return
-  Box(Modifier.fillMaxSize()) {
-    coil3.compose.AsyncImage(
-      model = url,
-      contentDescription = null,
-      contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-      modifier = Modifier.fillMaxSize(),
-    )
+  val data = rememberLoad(mode) { if (mode == "none") null else app.api.backdrop(mode) }
+  val chosen = data.value?.url
+  val soft = app.tab == 0 && app.ambientUrl != null
+  val url = (if (soft) app.ambientUrl else chosen) ?: return
+  val bg = Palette.background
+  Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f).clipToBounds()) {
+    if (soft) {
+      // Se pide muy pequeña: difuminada no se nota y no gasta memoria
+      val context = coil3.compose.LocalPlatformContext.current
+      coil3.compose.AsyncImage(
+        model = remember(url) { coil3.request.ImageRequest.Builder(context).data(url).size(96).build() },
+        contentDescription = null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }.blur(40.dp),
+      )
+    } else {
+      coil3.compose.AsyncImage(
+        model = url,
+        contentDescription = null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
     Box(
       Modifier.fillMaxSize().background(
         androidx.compose.ui.graphics.Brush.verticalGradient(
-          listOf(Palette.background.copy(alpha = 0.72f), Palette.background.copy(alpha = 0.9f), Palette.background.copy(alpha = 0.97f))
+          0f to bg.copy(alpha = 0.55f),
+          0.35f to bg.copy(alpha = 0.55f),
+          1f to bg,
         )
       )
     )

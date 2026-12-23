@@ -41,6 +41,11 @@ def hltb_out(game: Game) -> dict:
     }
 
 
+def game_art(game: Game) -> Optional[str]:
+    """Imagen ancha del juego: la cabecera, la de fondo o la primera captura."""
+    return game.hero_url or game.background_url or next(iter(game.screenshots or []), None)
+
+
 def game_card(session: Session, game: Game, entry: Optional[Entry] = None) -> dict:
     """Versión corta para listas y cuadrículas."""
     if entry is None:
@@ -168,6 +173,8 @@ def scheduled_item_out(session: Session, si: ScheduledItem, clashes: Optional[di
             "remaining_hours": si.remaining_hours,
             "hours_played": si.entry.hours_played if si.entry else 0,
             "notes": si.item.notes,
+            # Para las tarjetas grandes de Carriles
+            "background_url": game_art(si.game),
             "clashes": (clashes or {}).get(si.item.id, []),
             "active": si.game.id in _active(session),
         }

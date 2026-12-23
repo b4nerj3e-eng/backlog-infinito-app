@@ -22,17 +22,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Remove
@@ -41,10 +37,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -57,12 +50,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,7 +90,9 @@ fun RellenoScreen() {
       ScreenTitle(
         "Relleno",
         trailing = {
-          androidx.compose.material3.IconButton(
+          RoundButton(
+            androidx.compose.material.icons.Icons.Outlined.Sync,
+            "Sincronizar con FF14, GW2 y WoW",
             enabled = !syncing,
             onClick = {
               syncing = true
@@ -110,9 +106,7 @@ fun RellenoScreen() {
                 }
               }
             },
-          ) {
-            Icon(androidx.compose.material.icons.Icons.Outlined.Sync, contentDescription = "Sincronizar con FF14, GW2 y WoW")
-          }
+          )
         },
       )
     }
@@ -123,23 +117,17 @@ fun RellenoScreen() {
 
 @Composable
 private fun SegChip(label: String, selected: Boolean, onClick: () -> Unit) {
-  FilterChip(
+  SoftChip(
     selected = selected,
     onClick = onClick,
     label = { Text(label) },
-    colors =
-      FilterChipDefaults.filterChipColors(
-        selectedContainerColor = Palette.text,
-        selectedLabelColor = Palette.background,
-        labelColor = Color(0xFFC9CED8),
-      ),
   )
 }
 
 @Composable
 private fun SectionLabel(text: String, trailing: @Composable (() -> Unit)? = null) {
-  Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-    Text(text.uppercase(), color = Palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+  Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    SectionTitle(text, Modifier.weight(1f))
     trailing?.invoke()
   }
 }
@@ -148,12 +136,11 @@ private fun SectionLabel(text: String, trailing: @Composable (() -> Unit)? = nul
 private fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
   Column(
     modifier
-      .padding(horizontal = 16.dp, vertical = 4.dp)
+      .padding(horizontal = 20.dp, vertical = 4.dp)
       .fillMaxWidth()
-      .clip(RoundedCornerShape(16.dp))
+      .clip(RoundedCornerShape(22.dp))
       .background(Palette.surface)
-      .border(1.dp, Palette.outline, RoundedCornerShape(16.dp))
-      .padding(12.dp),
+      .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     content()
@@ -169,17 +156,16 @@ private fun RellenoList(header: @Composable () -> Unit, onOpen: (Int) -> Unit) {
   var rotationDialog by remember { mutableStateOf(false) }
   var showPaused by remember { mutableStateOf(false) }
   var showUntracked by remember { mutableStateOf(false) }
-  LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+  LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
     item { header() }
     val out = data.value
     if (out == null) {
       item { if (data.errorMessage != null) ErrorBox(data.errorMessage!!, onRetry = { data.reload() }) else Loading() }
     } else {
-      item { SectionLabel("Hoy") }
       item { TodayPanel(out.today, onOpenTracker = onOpen, onChanged = { data.set(out.copy(today = it)) }) }
       item { RotationPanel(out, onConfigure = { rotationDialog = true }, onOpen = onOpen) }
       val active = out.trackers.filter { !it.archived }
-      item { SectionLabel("Seguimientos (${active.size})") }
+      item { SectionLabel("Seguimientos · ${active.size}") }
       if (active.isEmpty()) {
         item {
           Text(
@@ -194,7 +180,7 @@ private fun RellenoList(header: @Composable () -> Unit, onOpen: (Int) -> Unit) {
       val paused = out.trackers.filter { it.archived }
       if (paused.isNotEmpty()) {
         item {
-          SectionLabel("En pausa (${paused.size})") {
+          SectionLabel("En pausa · ${paused.size}") {
             TextButton(onClick = { showPaused = !showPaused }) { Text(if (showPaused) "Ocultar" else "Ver") }
           }
         }
@@ -202,7 +188,7 @@ private fun RellenoList(header: @Composable () -> Unit, onOpen: (Int) -> Unit) {
       }
       if (out.untracked.isNotEmpty()) {
         item {
-          SectionLabel("Relleno sin seguimiento (${out.untracked.size})") {
+          SectionLabel("Relleno sin seguimiento · ${out.untracked.size}") {
             TextButton(onClick = { showUntracked = !showUntracked }) { Text(if (showUntracked) "Ocultar" else "Ver") }
           }
         }
@@ -234,7 +220,7 @@ private fun RotationPanel(out: RellenoOut, onConfigure: () -> Unit, onOpen: (Int
   Panel(Modifier.padding(top = 8.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Column(Modifier.weight(1f)) {
-        Text("Rotación semanal", color = Palette.textMuted, fontSize = 12.sp)
+        Text("Rotación semanal", color = Palette.textMuted, fontSize = 13.sp)
         Text(
           if (out.rotation.weeks == 0) "Sin rotación · toca Ajustar" else "Semana ${out.rotation.current} de ${out.rotation.weeks}",
           fontWeight = FontWeight.Bold,
@@ -249,17 +235,17 @@ private fun RotationPanel(out: RellenoOut, onConfigure: () -> Unit, onOpen: (Int
       } else {
         Text(
           "No cambia por calendario: pasa a la siguiente cuando marques en Hoy el objetivo de todos los juegos de esta semana.",
-          color = Palette.textQuiet,
-          fontSize = 11.5.sp,
+          color = Palette.textMuted,
+          fontSize = 12.5.sp,
         )
       }
       out.thisWeek.forEach { t ->
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpen(t.id) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-          Cover(t.game?.coverUrl, t.title, Modifier.width(30.dp).height(40.dp), corner = 6.dp, showName = false)
-          Spacer(Modifier.width(10.dp))
-          Column(Modifier.weight(1f)) {
-            Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(nextLabel(t), color = Palette.accent, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+          Cover(t.game?.coverUrl, t.title, Modifier.width(48.dp).height(64.dp), corner = 10.dp, showName = false)
+          Spacer(Modifier.width(12.dp))
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(t.title, fontWeight = FontWeight.Medium, fontSize = 15.5.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(nextLabel(t), color = Palette.textMuted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
           }
         }
       }
@@ -283,27 +269,17 @@ private fun TrackerRow(t: Tracker, onClick: () -> Unit) {
     Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Cover(t.game?.coverUrl, t.title, Modifier.width(40.dp).height(54.dp), corner = 8.dp, showName = false)
-    Spacer(Modifier.width(12.dp))
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        t.rotationWeek?.let {
-          Spacer(Modifier.width(6.dp))
-          Text("S$it", color = Palette.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        }
+    Cover(t.game?.coverUrl, t.title, Modifier.width(54.dp).height(72.dp), corner = 12.dp, showName = false)
+    Spacer(Modifier.width(14.dp))
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(t.title, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        t.rotationWeek?.let { Text("S$it", color = Palette.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        Text("${t.done}/${t.total}", color = Palette.textMuted, fontSize = 13.sp)
       }
-      LinearProgressIndicator(
-        progress = { if (t.total > 0) t.done.toFloat() / t.total else 0f },
-        color = Palette.good,
-        trackColor = Palette.surfaceHigh,
-        drawStopIndicator = {},
-        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-      )
-      Text(nextLabel(t), color = Palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      ProgressLine(if (t.total > 0) t.done.toFloat() / t.total else 0f, Palette.good, height = 4.dp)
+      Text(nextLabel(t), color = Palette.textMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    Spacer(Modifier.width(10.dp))
-    Text("${t.done}/${t.total}", color = Palette.textMuted, fontSize = 12.5.sp)
   }
 }
 
@@ -314,11 +290,11 @@ private fun UntrackedRow(g: UntrackedGame, onCreate: (String) -> Unit) {
     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Cover(g.coverUrl, g.name, Modifier.width(30.dp).height(40.dp), corner = 6.dp, showName = false)
-    Spacer(Modifier.width(10.dp))
+    Cover(g.coverUrl, g.name, Modifier.width(42.dp).height(56.dp), corner = 10.dp, showName = false)
+    Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) {
-      Text(g.name, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      g.list?.let { Text(it, color = Palette.textQuiet, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+      Text(g.name, fontSize = 15.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      g.list?.let { Text(it, color = Palette.textMuted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
     TextButton(onClick = { ask = true }) { Text("Seguir") }
   }
@@ -909,13 +885,14 @@ fun funColor(score: Int): Color {
 @Composable
 fun FunChip(score: Int) {
   val c = funColor(score)
-  Text(
-    "♥ $score",
-    color = c,
-    fontSize = 11.5.sp,
-    fontWeight = FontWeight.Bold,
-    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 1.dp),
-  )
+  Row(
+    Modifier.clip(RoundedCornerShape(50)).background(c.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 2.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(3.dp),
+  ) {
+    Icon(Icons.Filled.Favorite, contentDescription = "Diversión", tint = c, modifier = Modifier.size(11.dp))
+    Text("$score", color = c, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+  }
 }
 
 @Composable
@@ -928,7 +905,7 @@ private fun LevelCard(item: TrackerItem, color: Color, onLevel: (Int) -> Unit, o
   val fun_ = item.`fun` ?: item.note?.let { funRegex.find(it)?.groupValues?.get(1)?.toIntOrNull() }
   val subtitle = item.note?.takeIf { item.`fun` != null || funRegex.find(it) == null }
   Row(
-    Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+    Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
       .fillMaxWidth()
       .clip(RoundedCornerShape(14.dp))
       .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.22f), Palette.surface, Palette.surface)))
@@ -1232,72 +1209,95 @@ private fun TodayPanel(rows: List<dev.backloginfinito.app.data.TodayRow>, onOpen
   val app = LocalApp.current
   var logFor by remember { mutableStateOf<dev.backloginfinito.app.data.TodayRow?>(null) }
   logFor?.let { r -> LogSessionDialog(r.gameId!!, r.game, onDismiss = { logFor = null }) }
-  Panel {
+  val done = rows.count { it.done }
+  Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+      if (rows.isNotEmpty()) TodayRing(done, rows.size)
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SectionTitle("Hoy")
+        if (rows.isNotEmpty()) {
+          Text(
+            if (done == rows.size) "Todo hecho por hoy" else "$done de ${rows.size} hechos",
+            color = if (done == rows.size) Palette.good else Color(0xFFD0D3D9),
+            fontSize = 14.sp,
+          )
+        }
+      }
+    }
     PendingSessions()
     if (rows.none { it.kind == "backlog" }) {
       Text(
         "Marca en Carriles el juego (o los juegos) que tienes entre manos con «Jugando ahora» y saldrán aquí.",
         color = Palette.textMuted,
-        fontSize = 12.5.sp,
+        fontSize = 13.sp,
       )
     }
-    if (rows.isNotEmpty()) {
-      val done = rows.count { it.done }
-      Text("$done de ${rows.size} hechos hoy", color = if (done == rows.size) Palette.good else Palette.textQuiet, fontSize = 12.sp)
-    }
     rows.forEach { r ->
-      Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
-          if (r.trackerId != null) onOpenTracker(r.trackerId) else r.gameId?.let { app.openGame(it) }
-        }.padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Cover(r.coverUrl, r.game, Modifier.width(38.dp).height(50.dp), corner = 6.dp, showName = false)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(r.game, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            r.badge?.let {
-              Text(
-                it,
-                color = if (r.kind == "backlog") Palette.accent else Palette.textQuiet,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Palette.surfaceHigh).padding(horizontal = 5.dp, vertical = 1.dp),
-              )
+      TodayItem(
+        r,
+        onOpen = { if (r.trackerId != null) onOpenTracker(r.trackerId) else r.gameId?.let { app.openGame(it) } },
+        onLog = { logFor = r },
+        onToggle = {
+          app.run {
+            val out = app.api.markToday(r.key, !r.done)
+            onChanged(out.today)
+            if (out.rotated) {
+              app.toast("Objetivos de la semana cumplidos: pasas a la siguiente semana de la rotación")
+              app.changed()
             }
           }
-          Text(
-            r.goal,
-            color = if (r.done) Palette.textQuiet else Palette.text,
-            fontSize = 13.sp,
-            textDecoration = if (r.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-          )
-          r.detail?.let { Text(it, color = Palette.textMuted, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        }
-        if (r.gameId != null) {
-          androidx.compose.material3.IconButton(onClick = { logFor = r }, modifier = Modifier.size(36.dp)) {
-            androidx.compose.material3.Icon(
-              androidx.compose.material.icons.Icons.Outlined.Timer,
-              contentDescription = "Registrar sesión",
-              tint = Palette.textMuted,
-            )
-          }
-        }
-        androidx.compose.material3.Checkbox(
-          checked = r.done,
-          onCheckedChange = { checked ->
-            app.run {
-              val out = app.api.markToday(r.key, checked)
-              onChanged(out.today)
-              if (out.rotated) {
-                app.toast("Objetivos de la semana cumplidos: pasas a la siguiente semana de la rotación")
-                app.changed()
-              }
-            }
-          },
-        )
-      }
+        },
+      )
     }
+  }
+}
+
+/** Anillo con lo que llevas hecho hoy. */
+@Composable
+private fun TodayRing(done: Int, total: Int) {
+  Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+    CircularProgressIndicator(
+      progress = { done.toFloat() / total },
+      modifier = Modifier.fillMaxSize(),
+      color = Palette.good,
+      trackColor = Palette.track,
+      strokeWidth = 6.dp,
+      gapSize = 0.dp,
+    )
+    Text("$done/$total", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+  }
+}
+
+@Composable
+private fun TodayItem(r: dev.backloginfinito.app.data.TodayRow, onOpen: () -> Unit, onLog: () -> Unit, onToggle: () -> Unit) {
+  Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpen).alpha(if (r.done) 0.55f else 1f),
+    horizontalArrangement = Arrangement.spacedBy(14.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Cover(r.coverUrl, r.game, Modifier.width(66.dp).height(88.dp), showName = false)
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      r.badge?.let { Text(it, color = if (r.kind == "backlog") Palette.accent else Palette.textMuted, fontSize = 12.5.sp, fontWeight = FontWeight.Medium) }
+      Text(r.game, fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Text(
+        r.goal,
+        color = Color(0xFFD8DADF),
+        fontSize = 14.sp,
+        lineHeight = 17.sp,
+        textDecoration = if (r.done) TextDecoration.LineThrough else null,
+      )
+      r.detail?.let { Text(it, color = Palette.textMuted, fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+    }
+    if (r.gameId != null) {
+      RoundButton(Icons.Outlined.Timer, "Registrar sesión", onLog, size = 38.dp, background = Color.Transparent, tint = Palette.textMuted)
+    }
+    RoundButton(
+      Icons.Outlined.Check,
+      if (r.done) "Hecho (desmarcar)" else "Marcar como hecho",
+      onToggle,
+      size = 42.dp,
+      background = if (r.done) Palette.good else Palette.glass,
+      tint = if (r.done) Palette.background else Palette.text,
+    )
   }
 }

@@ -1,6 +1,8 @@
 package dev.backloginfinito.app.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -8,8 +10,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.backloginfinito.shared.resources.Res
+import dev.backloginfinito.shared.resources.outfit_bold
+import dev.backloginfinito.shared.resources.outfit_medium
+import dev.backloginfinito.shared.resources.outfit_regular
+import org.jetbrains.compose.resources.Font
 
 /** Colores de un tema (todos oscuros, con su toque de color). */
 data class ThemeColors(
@@ -41,12 +50,15 @@ object Palette {
   var translucent by androidx.compose.runtime.mutableStateOf(false)
 
   val background: Color get() = theme.background
-  val surface: Color get() = if (translucent) theme.surface.copy(alpha = 0.86f) else theme.surface
+  val surface: Color get() = if (translucent) theme.surface.copy(alpha = 0.72f) else theme.surface
   val surfaceHigh: Color get() = theme.surfaceHigh
   val outline: Color get() = theme.outline
-  val text = Color(0xFFECEEF3)
-  val textMuted = Color(0xFF9AA1AE)
-  val textQuiet = Color(0xFF8A91A0)
+  /** Relleno suave para botones y píldoras: deja ver lo que hay detrás. */
+  val glass: Color get() = Color.White.copy(alpha = 0.10f)
+  val track: Color get() = Color.White.copy(alpha = 0.14f)
+  val text = Color(0xFFF1F1EE)
+  val textMuted = Color(0xFFA7ACB6)
+  val textQuiet = Color(0xFF949AA6)
   val accent: Color get() = theme.accent
   val warning = Color(0xFFF5C98A)
   val warningBg = Color(0xFF2A2113)
@@ -74,15 +86,46 @@ object Palette {
     } ?: fallback
 }
 
-private val type =
-  Typography(
-    headlineLarge = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
-    headlineSmall = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.ExtraBold),
-    titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
-    titleSmall = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-    bodyMedium = TextStyle(fontSize = 13.5.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
-    labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+/** Outfit, la misma letra que Bramante. */
+@Composable
+private fun outfit() =
+  FontFamily(
+    Font(Res.font.outfit_regular, FontWeight.Normal),
+    Font(Res.font.outfit_medium, FontWeight.Medium),
+    Font(Res.font.outfit_medium, FontWeight.SemiBold),
+    Font(Res.font.outfit_bold, FontWeight.Bold),
+    Font(Res.font.outfit_bold, FontWeight.ExtraBold),
+  )
+
+private fun typography(f: FontFamily): Typography {
+  val base = Typography()
+  return Typography(
+    displayLarge = base.displayLarge.copy(fontFamily = f),
+    displayMedium = base.displayMedium.copy(fontFamily = f),
+    displaySmall = base.displaySmall.copy(fontFamily = f),
+    headlineLarge = TextStyle(fontFamily = f, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+    headlineMedium = base.headlineMedium.copy(fontFamily = f),
+    headlineSmall = TextStyle(fontFamily = f, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+    titleLarge = TextStyle(fontFamily = f, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+    titleMedium = TextStyle(fontFamily = f, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold),
+    titleSmall = TextStyle(fontFamily = f, fontSize = 15.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
+    bodyLarge = TextStyle(fontFamily = f, fontSize = 15.5.sp, lineHeight = 21.sp),
+    bodyMedium = TextStyle(fontFamily = f, fontSize = 14.sp, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontFamily = f, fontSize = 12.5.sp, lineHeight = 17.sp),
+    labelLarge = TextStyle(fontFamily = f, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
+    labelMedium = TextStyle(fontFamily = f, fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontFamily = f, fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
+  )
+}
+
+/** Formas más redondas: `small` es la de las píldoras (FilterChip). */
+private val shapes =
+  Shapes(
+    extraSmall = RoundedCornerShape(14.dp),
+    small = RoundedCornerShape(20.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
   )
 
 @Composable
@@ -108,7 +151,8 @@ fun BacklogTheme(content: @Composable () -> Unit) {
     )
   // Con fondo de imagen las superficies son translúcidas y no coinciden con el esquema:
   // sin esto el texto caería en el color por defecto (negro).
-  MaterialTheme(colorScheme = scheme, typography = type) {
+  val family = outfit()
+  MaterialTheme(colorScheme = scheme, typography = androidx.compose.runtime.remember(family) { typography(family) }, shapes = shapes) {
     androidx.compose.runtime.CompositionLocalProvider(
       androidx.compose.material3.LocalContentColor provides Palette.text,
       content = content,
