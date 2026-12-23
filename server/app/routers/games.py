@@ -1,6 +1,8 @@
 """Colección, ficha de juego, alta de juegos y búsqueda en IGDB."""
 from __future__ import annotations
 
+import re
+import unicodedata
 from datetime import date
 from typing import Literal, Optional
 
@@ -40,6 +42,19 @@ def _matches_view(entry: Entry, view: str, listed: frozenset = frozenset(), queu
         return entry.status == Status.pausado
     # pending: en la cola de un carril, sin ser el que toca ahora
     return entry.game_id in queued and entry.game_id not in current and not finished
+
+
+def _plain(text: str) -> str:
+    """Sin acentos, mayúsculas ni signos: «God of War: Ragnarök» -> «god of war ragnarok»."""
+    t = unicodedata.normalize("NFKD", text).casefold()
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^\w]+", " ", t.replace("'", "").replace("’", "")).split())
+
+
+def _name_matches(name: str, q: str) -> bool:
+    """Todas las palabras buscadas están en el nombre, en cualquier orden y aunque estén a medias."""
+    plain = _plain(name)
+    return all(w in plain for w in _plain(q).split())
 
 
 def _sort_key(sort: str):
@@ -137,7 +152,9 @@ def list_games(
         for entry in session.exec(select(Entry)).all():
             if hide_done and entry.status in (Status.terminado, Status.completado):
                 continue
-            if entry.game_id not in hidden and _matches_view(entry, view, listed, queued, current):
+            # Al buscar en todo entra también la wishlist, que «Todo» deja fuera
+            wished = bool(q) and view == "all" and entry.wishlist
+            if entry.game_id not in hidden and (wished or _matches_view(entry, view, listed, queued, current)):
                 pairs.append((session.get(Game, entry.game_id), entry))
 
     cards = []
@@ -190,7 +207,7 @@ def list_games(
                 continue
         if month and not (entry and entry.completion_date and entry.completion_date.isoformat()[:7] == month):
             continue
-        if q and q.lower() not in card["name"].lower():
+        if q and not _name_matches(card["name"], q):
             continue
         cards.append(card)
 

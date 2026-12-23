@@ -101,7 +101,7 @@ fun CollectionScreen() {
   val showDeals = view == "wishlist" && listId == null
   val deals = rememberLoad(showDeals, cache = "deals") { if (showDeals) app.api.deals() else null }
   val dealById = deals.value?.games.orEmpty().associate { it.id to it.deal }
-  // Buscador: con texto busca en toda la colección y la wishlist, sin mirar la vista elegida.
+  // Buscador: busca dentro de la vista o lista elegida; en Todo, también en la wishlist.
   var query by rememberSaveable { mutableStateOf("") }
   var searchOpen by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
   var search by rememberSaveable { mutableStateOf("") }
@@ -110,7 +110,7 @@ fun CollectionScreen() {
     search = query.trim()
   }
   // Cada vista (y cada lista) recuerda su propio agrupar/ordenar.
-  val orderKey = if (search.length >= 2) "search" else listId?.let { "list-$it" } ?: view
+  val orderKey = listId?.let { "list-$it" } ?: view
   var orderTick by remember { mutableStateOf(0) }
   val order = remember(orderKey, orderTick) { app.prefs.collectionOrder(orderKey) }
   val group = order.first
@@ -121,11 +121,12 @@ fun CollectionScreen() {
     orderTick++
   }
   var showFinished by remember { mutableStateOf(app.prefs.showFinished) }
-  val finishedToggle = listId == null && search.length < 2 && view == "all"
+  val searching = search.length >= 2
+  val finishedToggle = listId == null && !searching && view == "all"
+  val placeName = listId?.let { id -> lists.value?.firstOrNull { it.id == id }?.name } ?: views.firstOrNull { it.first == view }?.second ?: "Colección"
   val data =
     rememberLoad(view, listId, group, sort, desc, search, showFinished, cache = "games") {
-      if (search.length >= 2) app.api.games("all", null, group, sort, desc, search)
-      else app.api.games(view, listId, group, sort, desc, hideDone = finishedToggle && !showFinished)
+      app.api.games(view, listId, group, sort, desc, search.takeIf { searching }, hideDone = finishedToggle && !showFinished)
     }
   val grid = rememberLazyGridState()
   val wanted = app.collectionView
@@ -133,6 +134,9 @@ fun CollectionScreen() {
     if (wanted != null) {
       view = wanted
       listId = null
+      query = ""
+      search = ""
+      searchOpen = false
       app.collectionView = null
       grid.scrollToItem(0)
     }
@@ -167,7 +171,7 @@ fun CollectionScreen() {
         ScreenTitle(
           "Colección",
           inset = 0.dp,
-          subtitle = data.value?.let { "${it.count} juegos · ${fmtThousands(it.hours)} h por jugar" },
+          subtitle = data.value?.let { "${it.count} ${if (it.count == 1) "juego" else "juegos"} · ${fmtThousands(it.hours)} h por jugar" },
           trailing = {
             RoundButton(
               if (searchOpen) androidx.compose.material.icons.Icons.Outlined.Close else androidx.compose.material.icons.Icons.Outlined.Search,
@@ -195,7 +199,7 @@ fun CollectionScreen() {
             )
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
-              if (query.isEmpty()) Text("Buscar en colección y wishlist", color = Palette.textMuted, fontSize = 14.sp, maxLines = 1)
+              if (query.isEmpty()) Text(if (listId == null && view == "all") "Buscar en todo, también en la wishlist" else "Buscar en $placeName", color = Palette.textMuted, fontSize = 14.sp, maxLines = 1)
               androidx.compose.foundation.text.BasicTextField(
                 query,
                 { query = it },
@@ -212,16 +216,14 @@ fun CollectionScreen() {
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           views.forEach { (key, label) ->
-            Chip(label, selected = search.length < 2 && listId == null && view == key) {
+            Chip(label, selected = listId == null && view == key) {
               listId = null
               view = key
-              query = ""
             }
           }
           lists.value?.forEach { l ->
-            Chip(l.name, selected = search.length < 2 && listId == l.id) {
+            Chip(l.name, selected = listId == l.id) {
               listId = l.id
-              query = ""
             }
           }
         }
@@ -284,7 +286,13 @@ fun CollectionScreen() {
       out != null -> {
         if (out.count == 0) {
           item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("No hay juegos aquí.", color = Palette.textMuted, modifier = Modifier.padding(24.dp))
+            if (searching) {
+              Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                val everywhere = listId == null && view == "all"
+                Text(if (everywhere) "No tienes ningún juego que se llame así." else "No está en $placeName.", color = Palette.textMuted)
+                if (!everywhere) PillButton("Buscar en todo", androidx.compose.material.icons.Icons.Outlined.Search, { listId = null; view = "all" })
+              }
+            } else Text("No hay juegos aquí.", color = Palette.textMuted, modifier = Modifier.padding(24.dp))
           }
         }
         out.groups.forEach { g ->
@@ -313,10 +321,12 @@ fun CollectionScreen() {
             val onLong: () -> Unit = { selection.toggle(card.id) }
             val onOpen: () -> Unit = { if (selection.active) selection.toggle(card.id) else app.openGame(card.id) }
             val sel = card.id in selection.ids
+            // Buscando en Todo se mezclan wishlist, terminados…: cada uno dice qué es
+            val place = if (searching && listId == null && view == "all") placeLabel(card) else null
             when (layout) {
-              "list" -> GameRow(card, compact = true, deal = dealById[card.id], selected = sel, onLongClick = onLong, onClick = onOpen)
-              "detail" -> GameRow(card, compact = false, deal = dealById[card.id], selected = sel, onLongClick = onLong, onClick = onOpen)
-              else -> GameTile(card, deal = dealById[card.id], selected = sel, onLongClick = onLong, onClick = onOpen)
+              "list" -> GameRow(card, compact = true, deal = dealById[card.id], selected = sel, place = place, onLongClick = onLong, onClick = onOpen)
+              "detail" -> GameRow(card, compact = false, deal = dealById[card.id], selected = sel, place = place, onLongClick = onLong, onClick = onOpen)
+              else -> GameTile(card, deal = dealById[card.id], selected = sel, place = place, onLongClick = onLong, onClick = onOpen)
             }
           }
         }
@@ -379,9 +389,16 @@ private fun Picker(label: String, options: List<Pair<String, String>>, value: St
   }
 }
 
+private fun placeLabel(card: GameCard): String? =
+  when {
+    card.wishlist && !card.inCollection -> "Wishlist"
+    card.status == null || card.status == "pendiente" -> null
+    else -> statusLabel(card.status)
+  }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun GameTile(card: GameCard, deal: Deal? = null, selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+fun GameTile(card: GameCard, deal: Deal? = null, selected: Boolean = false, place: String? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
   Column(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
     Box {
       Cover(card.coverUrl, card.name, Modifier.fillMaxWidth().aspectRatio(3f / 4f))
@@ -404,6 +421,7 @@ fun GameTile(card: GameCard, deal: Deal? = null, selected: Boolean = false, onLo
     }
     Column(Modifier.padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
       Text(card.name, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      place?.let { Text(it, color = Palette.pick, fontSize = 12.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium) }
       Text(
         listOfNotNull(
             (card.hltbMain ?: card.estimateHours)?.let { fmtHours(it) },
@@ -454,7 +472,7 @@ private fun LayoutPicker(value: String, onPick: (String) -> Unit) {
 /** Fila de la vista en lista: compacta (nombre y datos clave) o detallada (más portada, estado y etiquetas). */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun GameRow(card: GameCard, compact: Boolean, deal: Deal? = null, selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+fun GameRow(card: GameCard, compact: Boolean, deal: Deal? = null, selected: Boolean = false, place: String? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
   val hours = card.hltbMain ?: card.estimateHours
   Row(
     Modifier.fillMaxWidth()
@@ -474,7 +492,7 @@ fun GameRow(card: GameCard, compact: Boolean, deal: Deal? = null, selected: Bool
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
       Text(card.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
       Text(
-        (if (compact) listOfNotNull(card.subgenre?.label, card.platform) else listOfNotNull(card.subgenre?.label))
+        (if (compact) listOfNotNull(place, card.subgenre?.label, card.platform) else listOfNotNull(place.takeIf { card.wishlist }, card.subgenre?.label))
           .joinToString(" · ")
           .ifEmpty { "Sin subgénero" },
         color = Palette.textMuted,

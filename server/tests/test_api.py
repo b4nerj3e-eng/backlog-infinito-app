@@ -929,3 +929,29 @@ def test_daily_level_goal_marks_itself(client):
     client.patch(f"/api/tracker-items/{item['id']}", json={"level": 86})
     row = next(r for r in client.get("/api/relleno").json()["today"] if r["tracker_id"] == t["id"])
     assert row["done"] and row["goal"] == "Sube 1 nivel a Monk (85 → 86)"
+
+
+def test_collection_search_includes_wishlist(client):
+    """El buscador de Colección mira también la wishlist, sin fijarse en acentos ni signos."""
+    from sqlmodel import Session
+
+    from app import db
+    from app.models import Entry, Game
+
+    with Session(db.get_engine()) as s:
+        for name, wish in (("Granblue Fantasy: Relink", True), ("God of War Ragnarök", False)):
+            g = Game(name=name)
+            s.add(g)
+            s.commit()
+            s.add(Entry(game_id=g.id, wishlist=wish, in_collection=not wish))
+        s.commit()
+
+    def names(**params):
+        out = client.get("/api/games", params={"view": "all", "group": "none", **params}).json()
+        return [c["name"] for g in out["groups"] for c in g["items"]]
+
+    assert names(q="granblue") == ["Granblue Fantasy: Relink"]
+    assert names(q="fantasy relink") == ["Granblue Fantasy: Relink"]
+    assert names(q="ragnarok") == ["God of War Ragnarök"]
+    assert names(q="zelda") == []
+    assert "Granblue Fantasy: Relink" not in names()  # «Todo» sigue sin la wishlist
