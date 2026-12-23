@@ -21,7 +21,7 @@ import dev.backloginfinito.shared.resources.outfit_medium
 import dev.backloginfinito.shared.resources.outfit_regular
 import org.jetbrains.compose.resources.Font
 
-/** Colores de un tema (todos oscuros, con su toque de color). */
+/** Colores de un tema (todos oscuros, cada uno con su gama). */
 data class ThemeColors(
   val key: String,
   val name: String,
@@ -30,17 +30,26 @@ data class ThemeColors(
   val surfaceHigh: Color,
   val outline: Color,
   val accent: Color,
+  /** Un color por pestaña: Carriles, Colección, Relleno, Buscar y Resumen. */
+  val tabs: List<Color>,
 )
 
 val themes =
   listOf(
-    ThemeColors("grafito", "Grafito", Color(0xFF0E1014), Color(0xFF15181E), Color(0xFF1C2029), Color(0xFF2A2F3A), Color(0xFF8EA6FF)),
-    ThemeColors("medianoche", "Medianoche", Color(0xFF0A0F1E), Color(0xFF111A2E), Color(0xFF19243F), Color(0xFF27355A), Color(0xFF6FA8FF)),
-    ThemeColors("violeta", "Violeta", Color(0xFF110C19), Color(0xFF1A1326), Color(0xFF251B36), Color(0xFF372A52), Color(0xFFC59CFF)),
-    ThemeColors("bosque", "Bosque", Color(0xFF0A1411), Color(0xFF111E19), Color(0xFF182A23), Color(0xFF254037), Color(0xFF5CD6A8)),
-    ThemeColors("atardecer", "Atardecer", Color(0xFF16100C), Color(0xFF211712), Color(0xFF2D2019), Color(0xFF45322A), Color(0xFFFFB36B)),
-    ThemeColors("neon", "Neón", Color(0xFF110A1C), Color(0xFF1A102C), Color(0xFF25173D), Color(0xFF3B2560), Color(0xFFFF6AD5)),
-    ThemeColors("oceano", "Océano", Color(0xFF071417), Color(0xFF0D1E23), Color(0xFF142A31), Color(0xFF1F424B), Color(0xFF4FD1E0)),
+    ThemeColors("grafito", "Grafito", Color(0xFF0E1014), Color(0xFF15181E), Color(0xFF1C2029), Color(0xFF2A2F3A), Color(0xFF8EA6FF),
+      listOf(Color(0xFFF2A65A), Color(0xFF8EA6FF), Color(0xFF5CC8A8), Color(0xFFE98AB0), Color(0xFFB79CFF))),
+    ThemeColors("medianoche", "Medianoche", Color(0xFF0A0F1E), Color(0xFF111A2E), Color(0xFF19243F), Color(0xFF27355A), Color(0xFF6FA8FF),
+      listOf(Color(0xFF6FA8FF), Color(0xFF9C9BFF), Color(0xFF5FD0E8), Color(0xFFC79CFF), Color(0xFF7FE0C8))),
+    ThemeColors("violeta", "Violeta", Color(0xFF110C19), Color(0xFF1A1326), Color(0xFF251B36), Color(0xFF372A52), Color(0xFFC59CFF),
+      listOf(Color(0xFFC59CFF), Color(0xFFF08FD0), Color(0xFF8FA0FF), Color(0xFFFFA6B8), Color(0xFF7FC8FF))),
+    ThemeColors("bosque", "Bosque", Color(0xFF0A1411), Color(0xFF111E19), Color(0xFF182A23), Color(0xFF254037), Color(0xFF5CD6A8),
+      listOf(Color(0xFF5CD6A8), Color(0xFFB2DB74), Color(0xFFE9CF6A), Color(0xFF74CFE0), Color(0xFFF2A97A))),
+    ThemeColors("atardecer", "Atardecer", Color(0xFF16100C), Color(0xFF211712), Color(0xFF2D2019), Color(0xFF45322A), Color(0xFFFFB36B),
+      listOf(Color(0xFFFFB36B), Color(0xFFFF8F7A), Color(0xFFF58FB5), Color(0xFFFFD66E), Color(0xFFD9A0F0))),
+    ThemeColors("neon", "Neón", Color(0xFF110A1C), Color(0xFF1A102C), Color(0xFF25173D), Color(0xFF3B2560), Color(0xFFFF6AD5),
+      listOf(Color(0xFFFF6AD5), Color(0xFF5CE1FF), Color(0xFFB98CFF), Color(0xFFFFE45C), Color(0xFF5CFFB0))),
+    ThemeColors("oceano", "Océano", Color(0xFF071417), Color(0xFF0D1E23), Color(0xFF142A31), Color(0xFF1F424B), Color(0xFF4FD1E0),
+      listOf(Color(0xFF4FD1E0), Color(0xFF6BAEFF), Color(0xFF6FE3B8), Color(0xFFA3B4FF), Color(0xFFC3EE9A))),
   )
 
 object Palette {
@@ -55,11 +64,10 @@ object Palette {
   val surfaceHigh: Color get() = theme.surfaceHigh
   val outline: Color get() = theme.outline
 
-  /** Cada pestaña tiene su color: lo llevan su icono, los filtros elegidos y los botones de esa pantalla. */
-  private val tabColors = listOf(Color(0xFFF2A65A), Color(0xFF8EA6FF), Color(0xFF5CC8A8), Color(0xFFE98AB0), Color(0xFFB79CFF))
+  /** Cada pestaña tiene su color, según el tema: lo llevan su icono, los filtros elegidos y los botones de esa pantalla. */
   var tab by androidx.compose.runtime.mutableStateOf(0)
 
-  fun tabColor(index: Int): Color = tabColors[index.coerceIn(0, tabColors.lastIndex)]
+  fun tabColor(index: Int): Color = theme.tabs[index.coerceIn(0, theme.tabs.lastIndex)]
 
   val pick: Color get() = tabColor(tab)
 

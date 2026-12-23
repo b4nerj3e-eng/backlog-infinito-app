@@ -39,6 +39,11 @@ class Prefs {
     get() = store.get("backdrop").orEmpty().ifBlank { "none" }
     set(value) = store.set("backdrop", value)
 
+  /** Cuánto se ve la imagen de fondo: soft | normal | vivid. */
+  var backdropLevel: String
+    get() = store.get("backdrop_level").orEmpty().ifBlank { "vivid" }
+    set(value) = store.set("backdrop_level", value)
+
   /** «Tu año en juegos»: carátulas (por defecto) o lista. */
   var yearCovers: Boolean
     get() = store.get("year_covers") != "0"

@@ -163,7 +163,7 @@ private fun Totals(s: StatsOut) {
         Triple("Todo", t.collection.toString(), "all"),
       )
     cells.forEachIndexed { i, (label, value, view) ->
-      val color = Palette.lanes[i % Palette.lanes.size]
+      val color = Palette.tabColor(i % Palette.theme.tabs.size)
       Column(
         Modifier.weight(1f)
           .clip(RoundedCornerShape(20.dp))

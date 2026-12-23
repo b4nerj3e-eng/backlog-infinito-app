@@ -77,6 +77,7 @@ class AppState(
   var version by mutableIntStateOf(0)
   /** Imagen de fondo elegida en Ajustes > Apariencia. */
   var backdropMode by mutableStateOf(prefs.backdrop)
+  var backdropLevel by mutableStateOf(prefs.backdropLevel)
   /** Imagen del juego en marcha: en Carriles tiñe el fondo con sus colores, difuminada. */
   var ambientUrl by mutableStateOf<String?>(null)
 
@@ -392,6 +393,16 @@ private fun SideItem(label: String, icon: ImageVector, color: androidx.compose.u
 }
 
 
+/** Intensidad de la imagen de fondo: viveza de los colores y cuánto se oscurece arriba, en medio y abajo. */
+private class BackdropLook(val saturation: Float, val blurSaturation: Float, val top: Float, val middle: Float, val bottom: Float)
+
+private val backdropLooks =
+  mapOf(
+    "soft" to BackdropLook(1f, 1.3f, top = 0.66f, middle = 0.76f, bottom = 0.95f),
+    "normal" to BackdropLook(1.25f, 1.8f, top = 0.52f, middle = 0.63f, bottom = 0.88f),
+    "vivid" to BackdropLook(1.5f, 2.2f, top = 0.38f, middle = 0.5f, bottom = 0.8f),
+  )
+
 /**
  * Fondo de la app: tu imagen elegida en Ajustes, nítida, con los colores avivados y más oscura hacia abajo.
  * En Carriles las tarjetas ya enseñan la imagen de cada juego, así que ahí va difuminada.
@@ -402,9 +413,12 @@ private fun Backdrop(app: AppState) {
   androidx.compose.runtime.SideEffect { Palette.translucent = mode != "none" }
   val data = rememberLoad(mode) { if (mode == "none") null else app.api.backdrop(mode) }
   val chosen = data.value?.url
+  if (mode == "none") return
   val soft = app.tab == 0 && app.ambientUrl != null
   val url = (if (soft) app.ambientUrl else chosen) ?: return
   val bg = Palette.background
+  val look = backdropLooks[app.backdropLevel] ?: backdropLooks.getValue("vivid")
+  val filter = remember(look, soft) { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(if (soft) look.blurSaturation else look.saturation) }) }
   Box(Modifier.fillMaxSize().clipToBounds()) {
     if (soft) {
       // Se pide muy pequeña: difuminada no se nota y no gasta memoria
@@ -413,7 +427,7 @@ private fun Backdrop(app: AppState) {
         model = remember(url) { coil3.request.ImageRequest.Builder(context).data(url).size(96).build() },
         contentDescription = null,
         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-        colorFilter = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(2.2f) }) },
+        colorFilter = filter,
         modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }.blur(40.dp),
       )
     } else {
@@ -421,16 +435,18 @@ private fun Backdrop(app: AppState) {
         model = url,
         contentDescription = null,
         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-        colorFilter = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.5f) }) },
+        colorFilter = filter,
         modifier = Modifier.fillMaxSize(),
       )
     }
+    // Un velo con el color del tema, para que también se note sobre la imagen
+    Box(Modifier.fillMaxSize().background(Palette.accent.copy(alpha = 0.10f)))
     Box(
       Modifier.fillMaxSize().background(
         androidx.compose.ui.graphics.Brush.verticalGradient(
-          0f to bg.copy(alpha = 0.38f),
-          0.35f to bg.copy(alpha = 0.5f),
-          1f to bg.copy(alpha = 0.8f),
+          0f to bg.copy(alpha = look.top),
+          0.35f to bg.copy(alpha = look.middle),
+          1f to bg.copy(alpha = look.bottom),
         )
       )
     )
