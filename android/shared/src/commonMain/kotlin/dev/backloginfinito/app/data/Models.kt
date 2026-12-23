@@ -552,6 +552,8 @@ data class TodayRow(
   @SerialName("tracker_id") val trackerId: Int? = null,
   @SerialName("cover_url") val coverUrl: String? = null,
   val badge: String? = null,
+  /** Color del carril, si es un juego del backlog. */
+  val color: String? = null,
   val goal: String,
   val detail: String? = null,
   val done: Boolean = false,

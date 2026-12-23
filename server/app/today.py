@@ -181,7 +181,7 @@ def _backlog_rows(session: Session, today: date) -> list[dict]:
     for gid, game, entry in ids:
         left = remaining_hours(game, entry)
         lane_item = session.exec(select(LaneItem).where(LaneItem.game_id == gid, LaneItem.done == False)).first()  # noqa: E712
-        lane = session.get(Lane, lane_item.lane_id).code if lane_item else None
+        lane = session.get(Lane, lane_item.lane_id) if lane_item else None
         played = sum(
             r.minutes
             for r in session.exec(
@@ -210,7 +210,8 @@ def _backlog_rows(session: Session, today: date) -> list[dict]:
                 "game_id": gid,
                 "tracker_id": None,
                 "cover_url": game.custom_cover_url or game.grid_url or game.cover_url,
-                "badge": lane,
+                "badge": lane.code if lane else None,
+                "color": lane.color if lane else None,
                 "goal": f"Juega {_fmt_h(target)}",
                 "detail": " · ".join(parts) or None,
                 "played_today": played >= target - 1e-6,

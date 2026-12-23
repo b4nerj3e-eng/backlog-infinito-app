@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -53,12 +54,21 @@ object Palette {
   val surface: Color get() = if (translucent) theme.surface.copy(alpha = 0.72f) else theme.surface
   val surfaceHigh: Color get() = theme.surfaceHigh
   val outline: Color get() = theme.outline
+
+  /** Cada pestaña tiene su color: lo llevan su icono, los filtros elegidos y los botones de esa pantalla. */
+  private val tabColors = listOf(Color(0xFFF2A65A), Color(0xFF8EA6FF), Color(0xFF5CC8A8), Color(0xFFE98AB0), Color(0xFFB79CFF))
+  var tab by androidx.compose.runtime.mutableStateOf(0)
+
+  fun tabColor(index: Int): Color = tabColors[index.coerceIn(0, tabColors.lastIndex)]
+
+  val pick: Color get() = tabColor(tab)
+
   /** Relleno suave para botones y píldoras: deja ver lo que hay detrás. */
-  val glass: Color get() = Color.White.copy(alpha = 0.10f)
+  val glass: Color get() = lerp(Color.White, pick, 0.35f).copy(alpha = 0.17f)
   val track: Color get() = Color.White.copy(alpha = 0.14f)
   val text = Color(0xFFF1F1EE)
-  val textMuted = Color(0xFFA7ACB6)
-  val textQuiet = Color(0xFF949AA6)
+  val textMuted = Color(0xFFBCC1CB)
+  val textQuiet = Color(0xFFA6ACB8)
   val accent: Color get() = theme.accent
   val warning = Color(0xFFF5C98A)
   val warningBg = Color(0xFF2A2113)

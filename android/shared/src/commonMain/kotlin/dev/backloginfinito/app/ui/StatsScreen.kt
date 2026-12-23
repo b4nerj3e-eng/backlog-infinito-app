@@ -162,16 +162,18 @@ private fun Totals(s: StatsOut) {
         Triple("Wishlist", t.wishlist.toString(), "wishlist"),
         Triple("Todo", t.collection.toString(), "all"),
       )
-    cells.forEach { (label, value, view) ->
+    cells.forEachIndexed { i, (label, value, view) ->
+      val color = Palette.lanes[i % Palette.lanes.size]
       Column(
         Modifier.weight(1f)
           .clip(RoundedCornerShape(20.dp))
           .background(Palette.surface)
+          .background(tintBrush(color))
           .then(if (view != null) Modifier.clickable { app.openCollection(view) } else Modifier)
           .padding(horizontal = 16.dp, vertical = 13.dp)
       ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(label, color = Palette.textMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+          Text(label, color = Color(0xFFD0D3D9), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
           if (view != null) Text("›", color = Palette.textMuted, fontSize = 14.sp)
         }
         Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)

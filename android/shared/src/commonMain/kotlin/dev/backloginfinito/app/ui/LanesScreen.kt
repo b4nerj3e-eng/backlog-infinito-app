@@ -228,7 +228,7 @@ private fun AdaptiveColumns(lanes: List<LaneOut>, content: @Composable (LaneOut,
     val cols = (maxWidth / 320.dp).toInt().coerceIn(1, 3)
     Column {
       lanes.chunked(cols).forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
           row.forEach { content(it, Modifier.weight(1f)) }
           repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
         }
@@ -329,7 +329,8 @@ private fun NextNotice(lanes: LanesOut, onSuggest: (String) -> Unit) {
     Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
       .fillMaxWidth()
       .clip(RoundedCornerShape(22.dp))
-      .background(color.copy(alpha = 0.13f))
+      .background(Palette.surface)
+      .background(color.copy(alpha = 0.32f))
       .clickable(enabled = next.nextUp?.gameId != null) { next.nextUp?.gameId?.let { app.openGame(it) } }
       .padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -349,7 +350,7 @@ private fun NextNotice(lanes: LanesOut, onSuggest: (String) -> Unit) {
       next.nextUp?.let { up ->
         Text(
           listOfNotNull(up.code, up.subgenre, up.hours?.let { fmtHours(it) }, up.end?.let { "hasta el ${fmtDate(it)}" }).joinToString(" · "),
-          color = Palette.textMuted,
+          color = Color(0xFFD0D3D9),
           fontSize = 12.sp,
           lineHeight = 15.sp,
         )
@@ -378,6 +379,7 @@ private fun LaneCard(lane: LaneOut, onFinish: (GameCard) -> Unit, onReorder: (Li
       .fillMaxWidth()
       .clip(RoundedCornerShape(22.dp))
       .background(Palette.surface)
+      .background(tintBrush(color))
   ) {
     Row(
       Modifier.fillMaxWidth().clickable(enabled = current != null) { current?.let { app.openGame(it.id) } }.padding(12.dp),
@@ -747,7 +749,13 @@ private fun LaneCompactRow(lane: LaneOut, modifier: Modifier, onFinish: (GameCar
   val color = Palette.parse(lane.color)
   val current = lane.current
   Row(
-    modifier.clip(RoundedCornerShape(14.dp)).clickable(enabled = current != null) { current?.let { app.openGame(it.id) } }.padding(vertical = 6.dp),
+    modifier
+      .padding(vertical = 5.dp)
+      .clip(RoundedCornerShape(20.dp))
+      .background(Palette.surface)
+      .background(tintBrush(color))
+      .clickable(enabled = current != null) { current?.let { app.openGame(it.id) } }
+      .padding(start = 9.dp, top = 9.dp, bottom = 9.dp, end = 3.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Cover(current?.coverUrl, current?.name ?: lane.code, Modifier.width(48.dp).height(64.dp), corner = 10.dp, showName = false)
@@ -758,7 +766,7 @@ private fun LaneCompactRow(lane: LaneOut, modifier: Modifier, onFinish: (GameCar
         fontWeight = FontWeight.Medium,
         fontSize = 15.5.sp,
         lineHeight = 18.5.sp,
-        maxLines = 2,
+        maxLines = 3,
         overflow = TextOverflow.Ellipsis,
       )
       Row {
@@ -770,7 +778,7 @@ private fun LaneCompactRow(lane: LaneOut, modifier: Modifier, onFinish: (GameCar
             lane.waitingUntil != null -> "${fmtDayMonth(lane.waitingUntil)} → ${fmtDate(current.end)}"
             else -> "fin ${fmtDate(current.end)}"
           },
-          color = Palette.textMuted,
+          color = Color(0xFFD0D3D9),
           fontSize = 13.sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
