@@ -209,7 +209,7 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
       files.firstOrNull()?.let { upload("/api/import/objetivos", mapOf("file" to (it.name to it.bytes))) }
     }
 
-  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalBottomSpace.current)) {
     ScreenTitle("Ajustes")
     Card("Ritmo de juego") {
       Text("Horas al día que juegas. Se reparten entre los juegos que llevas a la vez.", color = Palette.textMuted, fontSize = 12.5.sp)
@@ -235,12 +235,12 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
       settings.value?.let { st ->
         Text("Las fechas de los carriles se calculan con:", color = Palette.textMuted, fontSize = 12.5.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          androidx.compose.material3.FilterChip(
+          SoftChip(
             selected = st.paceMode != "real",
             onClick = { app.run { settings.set(app.api.saveSettings(paceMode = "fixed")); app.changed() } },
             label = { Text("Estas horas") },
           )
-          androidx.compose.material3.FilterChip(
+          SoftChip(
             selected = st.paceMode == "real",
             onClick = { app.run { settings.set(app.api.saveSettings(paceMode = "real")); app.changed() } },
             label = { Text("Mi ritmo real") },
@@ -249,7 +249,7 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
         Text("Juegos de los carriles que llevas a la vez:", color = Palette.textMuted, fontSize = 12.5.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           listOf(1 to "1", 2 to "2", 3 to "3", 0 to "Todos").forEach { (n, label) ->
-            androidx.compose.material3.FilterChip(
+            SoftChip(
               selected = st.parallelGames == n,
               onClick = { app.run { settings.set(app.api.saveSettings(parallelGames = n)); app.changed() } },
               label = { Text(label) },
@@ -436,9 +436,9 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
 @Composable
 private fun Card(title: String, content: @Composable () -> Unit) {
   Column(
-    Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+    Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
       .fillMaxWidth()
-      .clip(RoundedCornerShape(16.dp))
+      .clip(RoundedCornerShape(22.dp))
       .background(Palette.surface)
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -538,7 +538,7 @@ private fun OnlineGamesCard() {
     )
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
       listOf("pc" to "PC", "ps" to "PlayStation", "xbox" to "Xbox", "switch" to "Switch").forEach { (key, label) ->
-        androidx.compose.material3.FilterChip(selected = wfPlatform == key, onClick = { wfPlatform = key }, label = { Text(label) })
+        SoftChip(selected = wfPlatform == key, onClick = { wfPlatform = key }, label = { Text(label) })
       }
     }
     Text(
@@ -611,7 +611,7 @@ private fun AppearanceCard() {
     Text("Imagen de fondo", color = Palette.textMuted, fontSize = 12.5.sp)
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       listOf("none" to "Sin imagen", "playing" to "Del juego que estás jugando", "random" to "Uno de tu colección (cambia cada día)").forEach { (key, label) ->
-        androidx.compose.material3.FilterChip(
+        SoftChip(
           selected = app.backdropMode == key,
           onClick = {
             app.backdropMode = key

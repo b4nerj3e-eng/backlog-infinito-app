@@ -17,7 +17,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -173,7 +172,7 @@ fun BulkEditSheet(ids: List<Int>, cards: List<GameCard>, onDismiss: () -> Unit, 
         SearchableField("Plataforma (vacío = sin cambios)", platform, platformNames, { platform = it }, Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           listOf("Digital" to "Digital", "Physical" to "Físico").forEach { (k, l) ->
-            FilterChip(selected = format == k, onClick = { format = if (format == k) null else k }, label = { Text(l) })
+            SoftChip(selected = format == k, onClick = { format = if (format == k) null else k }, label = { Text(l) })
           }
         }
         if (format != "Physical") {
@@ -219,7 +218,7 @@ fun BulkEditSheet(ids: List<Int>, cards: List<GameCard>, onDismiss: () -> Unit, 
           FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             selectedTags.forEach { t ->
               val on = t in removeTags
-              FilterChip(selected = on, onClick = { removeTags = if (on) removeTags - t else removeTags + t }, label = { Text(t) })
+              SoftChip(selected = on, onClick = { removeTags = if (on) removeTags - t else removeTags + t }, label = { Text(t) })
             }
           }
         }

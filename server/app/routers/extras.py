@@ -164,11 +164,10 @@ def backdrop(mode: str = "playing", session: Session = Depends(get_session)):
     from ..models import Entry, Game, LaneItem
     from ..today import active_games
 
+    from ..serialize import game_art
+
     def art(g: Game | None) -> str | None:
-        if g is None:
-            return None
-        shots = g.screenshots or []
-        return g.hero_url or g.background_url or (shots[0] if shots else None)
+        return game_art(g) if g else None
 
     if mode == "playing":
         ids = list(active_games(session))

@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -75,7 +74,7 @@ fun LogSessionDialog(gameId: Int, gameName: String, onDismiss: () -> Unit, onSav
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           quick.forEach { (m, label) ->
-            FilterChip(selected = customMinutes == null && minutes == m, onClick = { minutes = m; custom = "" }, label = { Text(label) })
+            SoftChip(selected = customMinutes == null && minutes == m, onClick = { minutes = m; custom = "" }, label = { Text(label) })
           }
         }
         OutlinedTextField(
@@ -247,7 +246,7 @@ fun YearsCard() {
   val detail = rememberLoad(year) { app.api.year(year) }
   StatCard("Tu año en juegos", null) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      list.take(8).forEach { y -> FilterChip(selected = y.year == year, onClick = { selected = y.year }, label = { Text(y.year.toString()) }) }
+      list.take(8).forEach { y -> SoftChip(selected = y.year == year, onClick = { selected = y.year }, label = { Text(y.year.toString()) }) }
     }
     fun diff(a: Number, b: Number?): String {
       if (b == null) return ""
@@ -277,8 +276,8 @@ fun YearsCard() {
       }
       var covers by remember { mutableStateOf(app.prefs.yearCovers) }
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilterChip(selected = covers, onClick = { covers = true; app.prefs.yearCovers = true }, label = { Text("Carátulas") })
-        FilterChip(selected = !covers, onClick = { covers = false; app.prefs.yearCovers = false }, label = { Text("Lista") })
+        SoftChip(selected = covers, onClick = { covers = true; app.prefs.yearCovers = true }, label = { Text("Carátulas") })
+        SoftChip(selected = !covers, onClick = { covers = false; app.prefs.yearCovers = false }, label = { Text("Lista") })
       }
       if (covers) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -341,16 +340,16 @@ fun ReservaReviewCard() {
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           lanes.value?.lanes?.forEach { l ->
-            FilterChip(selected = false, onClick = {
+            SoftChip(selected = false, onClick = {
               app.run { app.api.setPlace(g.id, "lane:${l.code}"); data.reload(); app.changed(); app.toast("${g.name} → cola del ${l.code}") }
             }, label = { Text(l.code) })
           }
           lists.value?.firstOrNull { it.role == "abandonados" }?.let { ab ->
-            FilterChip(selected = false, onClick = {
+            SoftChip(selected = false, onClick = {
               app.run { app.api.setPlace(g.id, "list:${ab.id}"); data.reload(); app.changed(); app.toast("${g.name} → ${ab.name}") }
             }, label = { Text("Abandonar") })
           }
-          FilterChip(selected = false, onClick = { app.run { app.api.reservaKeep(g.id); data.reload() } }, label = { Text("Sigue en Reserva") })
+          SoftChip(selected = false, onClick = { app.run { app.api.reservaKeep(g.id); data.reload() } }, label = { Text("Sigue en Reserva") })
         }
       }
     }

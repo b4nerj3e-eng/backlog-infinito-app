@@ -30,7 +30,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -203,7 +202,7 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
       val sub = subgenres.value?.firstOrNull { it.id == subgenreId }
       Collapsible("Subgénero", sub?.label ?: "Sin subgénero") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          FilterChip(selected = subgenreId == null, onClick = { subgenreId = null }, label = { Text("Ninguno") })
+          SoftChip(selected = subgenreId == null, onClick = { subgenreId = null }, label = { Text("Ninguno") })
           subgenres.value?.forEach { s ->
             ColoredChip(s.label, subgenreId == s.id, chipColor(s.label)) { subgenreId = s.id }
           }
@@ -242,7 +241,7 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
           formats.forEach { f ->
-            FilterChip(
+            SoftChip(
               selected = format == f,
               onClick = { format = if (format == f) null else f },
               label = { Text(if (f == "Physical") "Físico" else f) },
@@ -272,12 +271,12 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
       Collapsible("Horas", hoursSummary) {
         if (storePlaytime != null) {
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(
+            SoftChip(
               selected = playtimeAuto,
               onClick = { playtimeAuto = true; played = storePlaytime.hours.asField() },
               label = { Text("Sincronizadas (${storeLabel(storePlaytime.store)}: ${storePlaytime.hours.asField()} h)") },
             )
-            FilterChip(selected = !playtimeAuto, onClick = { playtimeAuto = false }, label = { Text("Manual") })
+            SoftChip(selected = !playtimeAuto, onClick = { playtimeAuto = false }, label = { Text("Manual") })
           }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -292,7 +291,7 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
 
       val opinionSummary =
         listOfNotNull(
-            rating?.let { "${it / 2.0}".removeSuffix(".0") + " ★" },
+            rating?.let { "${it / 2.0}".removeSuffix(".0").replace('.', ',') + " estrellas" },
             "con comentario".takeIf { review.isNotBlank() },
             "con notas".takeIf { notes.isNotBlank() },
           )
@@ -321,7 +320,7 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           suggestions.forEach { t ->
             val on = t in tags
-            FilterChip(selected = on, onClick = { tags = if (on) tags - t else tags + t }, label = { Text(t) })
+            SoftChip(selected = on, onClick = { tags = if (on) tags - t else tags + t }, label = { Text(t) })
           }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -343,7 +342,7 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
         Collapsible("Prioridad", priority ?: "Sin prioridad") {
           Text("Ordena las sugerencias cuando se libera un carril (Alta primero).", color = Palette.textMuted, fontSize = 12.sp)
           FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = priority == null, onClick = { priority = null }, label = { Text("Sin prioridad") })
+            SoftChip(selected = priority == null, onClick = { priority = null }, label = { Text("Sin prioridad") })
             priorities.forEach { p ->
               ColoredChip(p, priority == p, when (p) { "Alta" -> Color(0xFFE58A8A); "Media" -> Palette.warning; else -> Palette.accent }) { priority = p }
             }
@@ -440,7 +439,6 @@ internal fun PlacePicker(place: String?, options: List<Triple<String?, String, C
     Row(
       Modifier.fillMaxWidth()
         .clip(RoundedCornerShape(12.dp))
-        .border(1.dp, Palette.outline, RoundedCornerShape(12.dp))
         .clickable { open = true }
         .padding(horizontal = 14.dp, vertical = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -535,7 +533,7 @@ internal fun normalizeFinishDate(text: String): String? {
 /** Chip con el color de lo que representa (subgénero, estado, carril…). */
 @Composable
 internal fun ColoredChip(label: String, selected: Boolean, color: Color, onClick: () -> Unit) {
-  FilterChip(
+  androidx.compose.material3.FilterChip(
     selected = selected,
     onClick = onClick,
     label = { Text(label) },

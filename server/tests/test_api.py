@@ -52,6 +52,27 @@ def test_lanes_and_finishing_a_game(client):
     assert data["lanes"][0]["current"]["name"] == "Star Wars Outlaws"
 
 
+def test_lanes_bring_wide_art(client, session):
+    from app.models import Game
+
+    _load(client)
+    url = lambda: client.get("/api/lanes").json()["lanes"][0]["current"]["background_url"]  # noqa: E731
+    game = session.get(Game, client.get("/api/lanes").json()["lanes"][0]["current"]["id"])
+    game.hero_url = game.background_url = None
+    game.screenshots = []
+    session.add(game)
+    session.commit()
+    assert url() is None
+    game.screenshots = ["https://images.igdb.com/captura.jpg"]
+    session.add(game)
+    session.commit()
+    assert url() == "https://images.igdb.com/captura.jpg"
+    game.hero_url = "https://images.igdb.com/cabecera.jpg"
+    session.add(game)
+    session.commit()
+    assert url() == "https://images.igdb.com/cabecera.jpg"
+
+
 def test_reorder_and_move_between_lanes(client):
     _load(client)
     lanes = client.get("/api/lanes").json()["lanes"]

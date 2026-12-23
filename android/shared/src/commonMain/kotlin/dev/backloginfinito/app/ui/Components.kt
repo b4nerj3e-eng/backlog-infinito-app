@@ -14,16 +14,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,7 +111,7 @@ fun Cover(
   url: String?,
   name: String,
   modifier: Modifier = Modifier,
-  corner: Dp = 10.dp,
+  corner: Dp = 14.dp,
   showName: Boolean = true,
 ) {
   val shape = RoundedCornerShape(corner)
@@ -107,7 +119,10 @@ fun Cover(
   val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
   val hovered by source.collectIsHoveredAsState()
   val zoom by androidx.compose.animation.core.animateFloatAsState(if (hovered) 1.06f else 1f, label = "zoom")
-  Box(modifier.clip(shape).background(colorFor(name).copy(alpha = 0.85f)).hoverable(source)) {
+  val tint = colorFor(name)
+  val base = Palette.background
+  val blank = remember(tint, base) { Brush.linearGradient(listOf(lerp(base, tint, 0.45f), lerp(base, tint, 0.18f))) }
+  Box(modifier.clip(shape).background(blank).hoverable(source)) {
     if (url != null) {
       SubcomposeAsyncImage(
         model = url,
@@ -125,14 +140,14 @@ fun Cover(
 
 @Composable
 private fun Fallback(name: String, showName: Boolean) {
-  Box(Modifier.fillMaxSize().padding(6.dp), contentAlignment = Alignment.BottomStart) {
+  Box(Modifier.fillMaxSize().padding(9.dp), contentAlignment = Alignment.TopStart) {
     if (showName) {
       Text(
         name,
-        color = Palette.background,
-        fontSize = 10.sp,
+        color = Palette.text,
+        fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
-        lineHeight = 11.sp,
+        lineHeight = 14.sp,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
       )
@@ -160,20 +175,53 @@ fun ErrorBox(message: String, onRetry: (() -> Unit)? = null, modifier: Modifier 
 }
 
 @Composable
-fun Pill(text: String, color: Color = Palette.textMuted, background: Color = Palette.surfaceHigh) {
+fun Pill(text: String, color: Color = Palette.textMuted, background: Color = Palette.glass) {
   Text(
     text,
     color = color,
-    fontSize = 12.sp,
+    fontSize = 12.5.sp,
     fontWeight = FontWeight.Medium,
-    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(background).padding(horizontal = 10.dp, vertical = 5.dp),
+    modifier = Modifier.clip(RoundedCornerShape(50)).background(background).padding(horizontal = 12.dp, vertical = 6.dp),
   )
+}
+
+/** Chip de elegir: blanco si está marcado, translúcido y sin borde si no. */
+@Composable
+fun SoftChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, leadingIcon: @Composable (() -> Unit)? = null) {
+  FilterChip(
+    selected = selected,
+    onClick = onClick,
+    label = label,
+    modifier = modifier,
+    leadingIcon = leadingIcon,
+    border = null,
+    colors =
+      FilterChipDefaults.filterChipColors(
+        containerColor = Palette.glass,
+        selectedContainerColor = Palette.text,
+        selectedLabelColor = Palette.background,
+        labelColor = Palette.text,
+      ),
+  )
+}
+
+/** Aviso en amarillo con su icono (la letra Outfit no trae el símbolo de advertencia). */
+@Composable
+fun WarningText(text: String, modifier: Modifier = Modifier, trailing: ImageVector? = null, bold: Boolean = false, fontSize: TextUnit = 12.5.sp) {
+  Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = Palette.warning, modifier = Modifier.size(15.dp))
+    Text(text, color = Palette.warning, fontSize = fontSize, lineHeight = fontSize * 1.25f, fontWeight = if (bold) FontWeight.Bold else null, modifier = Modifier.weight(1f, fill = false))
+    if (trailing != null) Icon(trailing, contentDescription = null, tint = Palette.warning, modifier = Modifier.size(16.dp))
+  }
 }
 
 @Composable
 fun Dot(color: Color, size: Dp = 8.dp) {
   Box(Modifier.size(size).clip(RoundedCornerShape(50)).background(color))
 }
+
+/** Hueco que hay que dejar al final de las listas para que la barra flotante no tape nada. */
+val LocalBottomSpace = androidx.compose.runtime.staticCompositionLocalOf { 24.dp }
 
 @Composable
 fun ScreenTitle(
@@ -183,14 +231,68 @@ fun ScreenTitle(
   trailing: @Composable (() -> Unit)? = null,
 ) {
   Row(
-    Modifier.fillMaxWidth().padding(start = inset, end = 12.dp, top = 16.dp, bottom = 8.dp),
-    verticalAlignment = Alignment.Bottom,
+    Modifier.fillMaxWidth().padding(start = inset, end = inset, top = 14.dp, bottom = 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
   ) {
-    Column(Modifier.weight(1f)) {
-      if (subtitle != null) Text(subtitle, color = Palette.textMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
       Text(title, style = MaterialTheme.typography.headlineLarge)
+      if (subtitle != null) Text(subtitle, color = Color(0xFFD0D3D9), fontSize = 13.5.sp, lineHeight = 18.sp)
     }
     trailing?.invoke()
+  }
+}
+
+/** Título de sección dentro de una pantalla o ficha. */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+  Text(text, style = MaterialTheme.typography.titleLarge, modifier = modifier)
+}
+
+/** Botón redondo de icono, como los de la cabecera. */
+@Composable
+fun RoundButton(
+  icon: ImageVector,
+  label: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  size: Dp = 44.dp,
+  background: Color = Palette.glass,
+  tint: Color = Palette.text,
+  enabled: Boolean = true,
+) {
+  Box(
+    modifier.size(size).clip(CircleShape).background(background).clickable(enabled = enabled, onClickLabel = label, onClick = onClick),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(icon, contentDescription = label, tint = if (enabled) tint else Palette.textQuiet, modifier = Modifier.size(size * 0.54f))
+  }
+}
+
+/** Botón ancho en forma de píldora: relleno de color (principal) o translúcido. */
+@Composable
+fun PillButton(
+  text: String,
+  icon: ImageVector?,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  color: Color? = null,
+) {
+  val fg = if (color != null) Palette.background else Palette.text
+  Row(
+    modifier.height(48.dp).clip(RoundedCornerShape(50)).background(color ?: Palette.glass).clickable(onClick = onClick).padding(horizontal = 16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+  ) {
+    if (icon != null) Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(21.dp))
+    Text(text, color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+  }
+}
+
+/** Barra de progreso fina y redondeada. */
+@Composable
+fun ProgressLine(value: Float, color: Color, modifier: Modifier = Modifier, height: Dp = 6.dp) {
+  Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(Palette.track)) {
+    if (value > 0f) Box(Modifier.fillMaxWidth(value.coerceIn(0.02f, 1f)).height(height).clip(RoundedCornerShape(50)).background(color))
   }
 }
 

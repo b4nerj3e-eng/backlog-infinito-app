@@ -48,7 +48,7 @@ fun DiscoverHome(onPick: (DiscoverItem) -> Unit) {
         modifier = Modifier.padding(20.dp),
       )
     else ->
-      LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+      LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         items(out.sections, key = { it.key }) { s -> DiscoverRow(s, onPick) }
       }
   }
@@ -61,7 +61,7 @@ private fun DiscoverRow(section: DiscoverSection, onPick: (DiscoverItem) -> Unit
       Text(section.title, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Palette.text)
       section.subtitle?.let { Text(it, color = Palette.textQuiet, fontSize = 12.sp) }
     }
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       items(section.items, key = { it.igdbId }) { item ->
         if (section.style == "hero") HeroCard(item) { onPick(item) } else CoverCard(item, showDate = section.style == "dates") { onPick(item) }
       }
@@ -71,7 +71,7 @@ private fun DiscoverRow(section: DiscoverSection, onPick: (DiscoverItem) -> Unit
 
 @Composable
 private fun HeroCard(item: DiscoverItem, onClick: () -> Unit) {
-  Box(Modifier.width(300.dp).height(168.dp).clip(RoundedCornerShape(16.dp)).background(colorFor(item.name).copy(alpha = 0.5f)).clickable(onClick = onClick)) {
+  Box(Modifier.width(300.dp).height(168.dp).clip(RoundedCornerShape(22.dp)).background(colorFor(item.name).copy(alpha = 0.5f)).clickable(onClick = onClick)) {
     AsyncImage(item.backgroundUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     Box(
       Modifier.fillMaxSize().background(
@@ -111,7 +111,7 @@ private fun CoverCard(item: DiscoverItem, showDate: Boolean, onClick: () -> Unit
           fontWeight = FontWeight.Bold,
           fontSize = 12.sp,
           modifier =
-            Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp))
+            Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(50))
               .background(if (item.atLow) Palette.good else Palette.warning).padding(horizontal = 6.dp, vertical = 2.dp),
         )
       }
@@ -142,7 +142,7 @@ private fun StateBadge(item: DiscoverItem, modifier: Modifier) {
     color = Color.White,
     fontSize = 10.5.sp,
     fontWeight = FontWeight.SemiBold,
-    modifier = modifier.clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 2.dp),
+    modifier = modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 2.dp),
   )
 }
 

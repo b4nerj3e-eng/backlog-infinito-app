@@ -35,6 +35,7 @@ data class GameCard(
   val platform: String? = null,
   val kind: String? = null,
   // Solo en colas de carril
+  @SerialName("background_url") val backgroundUrl: String? = null,
   @SerialName("item_id") val itemId: Int? = null,
   val position: Int? = null,
   val done: Boolean = false,
