@@ -161,3 +161,56 @@ def test_schedule_only_marked_games_run_today(session):
     c1, c2 = s.lanes
     assert c2.current.end == date(2027, 1, 8)  # 53 h / 2 = 26,5 días
     assert c1.current.start == date(2027, 1, 8)
+
+
+def _toy_schedule(*queues, parallel=2):
+    """Carriles de mentira: cada cola es una lista de (familia, horas)."""
+    from types import SimpleNamespace as NS
+
+    from app.lanes import Schedule, ScheduledItem, ScheduledLane
+
+    n = 0
+    lanes = []
+    for i, queue in enumerate(queues, start=1):
+        items = []
+        for family, hours in queue:
+            n += 1
+            items.append(
+                ScheduledItem(
+                    item=NS(id=n, done=False, done_at=None),
+                    game=NS(id=n, name=f"Juego {n}"),
+                    entry=None,
+                    subgenre=NS(family=family) if family else None,
+                    total_hours=hours,
+                    remaining_hours=hours,
+                )
+            )
+        lanes.append(ScheduledLane(lane=NS(code=f"C{i}", position=i, color=None), items=items))
+    return Schedule(lanes=lanes, hours_per_day=2, today=date(2026, 12, 23), parallel=parallel)
+
+
+def test_recommended_lane_counts_every_lane():
+    from app.lanes import lane_fits
+
+    # C1 es donde antes acaba el juego en curso (5 h), pero su cola es la más larga; C3 es el que menos tiene en total
+    s = _toy_schedule([("JRPG", 5), ("WRPG", 100)], [("SRPG", 60)], [("Acción", 40)])
+    assert [f.lane.code for f in lane_fits(s, "Puzle", 20)] == ["C3", "C2", "C1"]
+    assert all(si.start is None for sl in s.lanes for si in sl.items)  # no toca los carriles de verdad
+
+
+def test_recommended_lane_avoids_repeating_subgenre():
+    from app.lanes import lane_fits
+
+    # C1 tiene algo menos, pero ahí coincidiría con el JRPG largo de C2: mejor detrás de él
+    s = _toy_schedule([("Acción", 40)], [("JRPG", 60)])
+    assert lane_fits(s, "Puzle", 20)[0].lane.code == "C1"
+    fits = lane_fits(s, "JRPG", 20)
+    assert fits[0].lane.code == "C2" and next(f for f in fits if f.lane.code == "C1").clash_hours > 0
+
+
+def test_recommended_lane_does_not_count_the_game_itself():
+    from app.lanes import lane_fits
+
+    s = _toy_schedule([("Acción", 50)], [("SRPG", 40)])
+    assert lane_fits(s, "Acción", 50, game_id=1)[0].lane.code == "C1"
+    assert lane_fits(s, None)[0].lane.code == "C2"

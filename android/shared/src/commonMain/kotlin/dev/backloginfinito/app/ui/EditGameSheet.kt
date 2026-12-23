@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.backloginfinito.app.data.GameDetail
+import dev.backloginfinito.app.data.LaneHint
 import dev.backloginfinito.app.data.storeLabel
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -107,6 +108,8 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
   var saving by remember { mutableStateOf(false) }
   var confirmDelete by remember { mutableStateOf(false) }
 
+  val hints = rememberLoad(subgenreId) { app.api.addHints(gameId = game.id, subgenreId = subgenreId) }
+
   fun save() {
     saving = true
     val body = buildJsonObject {
@@ -153,7 +156,7 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    containerColor = Palette.surface,
+    containerColor = Palette.sheet,
   ) {
     Column(
       Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding(),
@@ -196,6 +199,11 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
       }
       Section("Dónde está") {
         PlacePicker(place, placeOptions) { place = it }
+        // Si aún no está en un carril, cuál le viene mejor
+        val hint = hints.value?.lane
+        if (hint != null && game.lane == null && status !in listOf("terminado", "completado", "abandonado")) {
+          LaneAdvice(hint, selected = place == "lane:${hint.code}") { place = "lane:${hint.code}" }
+        }
       }
 
       // El resto, plegado con un resumen de lo que tiene
@@ -401,7 +409,7 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
 
 /** Bloque plegable: cerrado enseña solo el título y un resumen de lo que tiene. */
 @Composable
-private fun Collapsible(title: String, summary: String, startOpen: Boolean = false, content: @Composable () -> Unit) {
+internal fun Collapsible(title: String, summary: String, startOpen: Boolean = false, content: @Composable () -> Unit) {
   var open by remember { mutableStateOf(startOpen) }
   Column(
     Modifier.fillMaxWidth()
@@ -427,6 +435,32 @@ private fun Collapsible(title: String, summary: String, startOpen: Boolean = fal
         content()
       }
     }
+  }
+}
+
+/** Carril recomendado y por qué; al tocarlo se elige. */
+@Composable
+internal fun LaneAdvice(hint: LaneHint, selected: Boolean, onPick: () -> Unit) {
+  val color = Palette.parse(hint.color)
+  Row(
+    Modifier.fillMaxWidth()
+      .clip(RoundedCornerShape(12.dp))
+      .background(color.copy(alpha = if (selected) 0.28f else 0.14f))
+      .clickable(onClick = onPick)
+      .padding(horizontal = 14.dp, vertical = 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+    Column(Modifier.weight(1f)) {
+      Text(
+        "Recomendado: carril ${hint.code.removePrefix("C")} · ${fmtHours(hint.hours)}",
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.5.sp,
+      )
+      Text(hint.reason, color = Palette.textMuted, fontSize = 12.sp)
+    }
+    Text(if (selected) "Elegido" else "Elegir", color = color, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
   }
 }
 

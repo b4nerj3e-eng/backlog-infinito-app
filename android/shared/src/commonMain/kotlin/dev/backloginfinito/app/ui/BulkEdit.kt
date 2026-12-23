@@ -144,7 +144,7 @@ fun BulkEditSheet(ids: List<Int>, cards: List<GameCard>, onDismiss: () -> Unit, 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    containerColor = Palette.surface,
+    containerColor = Palette.sheet,
   ) {
     Column(
       Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding(),

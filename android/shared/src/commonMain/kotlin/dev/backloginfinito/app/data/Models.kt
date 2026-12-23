@@ -317,6 +317,13 @@ data class AddGameBody(
   @SerialName("subgenre_id") val subgenreId: Int? = null,
 )
 
+/** Lo que propone el servidor al añadir un juego: subgénero según IGDB y carril que mejor le viene. */
+@Serializable data class AddHints(val subgenre: SubgenreHint? = null, val lane: LaneHint? = null)
+
+@Serializable data class SubgenreHint(val id: Int? = null, val label: String, val source: String = "igdb")
+
+@Serializable data class LaneHint(val code: String, val color: String? = null, val hours: Double = 0.0, val reason: String)
+
 @Serializable
 data class FinishBody(
   val status: String = "terminado",

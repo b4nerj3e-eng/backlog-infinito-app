@@ -1,6 +1,8 @@
 """Colección, ficha de juego, alta de juegos y búsqueda en IGDB."""
 from __future__ import annotations
 
+import re
+import unicodedata
 from datetime import date
 from typing import Literal, Optional
 
@@ -40,6 +42,19 @@ def _matches_view(entry: Entry, view: str, listed: frozenset = frozenset(), queu
         return entry.status == Status.pausado
     # pending: en la cola de un carril, sin ser el que toca ahora
     return entry.game_id in queued and entry.game_id not in current and not finished
+
+
+def _plain(text: str) -> str:
+    """Sin acentos, mayúsculas ni signos: «God of War: Ragnarök» -> «god of war ragnarok»."""
+    t = unicodedata.normalize("NFKD", text).casefold()
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^\w]+", " ", t.replace("'", "").replace("’", "")).split())
+
+
+def _name_matches(name: str, q: str) -> bool:
+    """Todas las palabras buscadas están en el nombre, en cualquier orden y aunque estén a medias."""
+    plain = _plain(name)
+    return all(w in plain for w in _plain(q).split())
 
 
 def _sort_key(sort: str):
@@ -137,7 +152,9 @@ def list_games(
         for entry in session.exec(select(Entry)).all():
             if hide_done and entry.status in (Status.terminado, Status.completado):
                 continue
-            if entry.game_id not in hidden and _matches_view(entry, view, listed, queued, current):
+            # Al buscar en todo entra también la wishlist, que «Todo» deja fuera
+            wished = bool(q) and view == "all" and entry.wishlist
+            if entry.game_id not in hidden and (wished or _matches_view(entry, view, listed, queued, current)):
                 pairs.append((session.get(Game, entry.game_id), entry))
 
     cards = []
@@ -190,7 +207,7 @@ def list_games(
                 continue
         if month and not (entry and entry.completion_date and entry.completion_date.isoformat()[:7] == month):
             continue
-        if q and q.lower() not in card["name"].lower():
+        if q and not _name_matches(card["name"], q):
             continue
         cards.append(card)
 
@@ -253,6 +270,83 @@ def get_game(game_id: int, session: Session = Depends(get_session)):
     return game_detail(session, game)
 
 
+def _with_igdb(game: Game, data: dict) -> Game:
+    """Copia suelta del juego (no se guarda) con los datos de IGDB que hacen falta para el subgénero."""
+    return Game(
+        name=game.name,
+        release_date=game.release_date or data.get("release_date"),
+        genres=data.get("genres") or [],
+        themes=data.get("themes") or [],
+        developers=data.get("developers") or [],
+    )
+
+
+def _lane_advice(fits: list, family: Optional[str]) -> Optional[dict]:
+    """El carril recomendado y por qué, en una frase."""
+    if not fits:
+        return None
+
+    def number(fit) -> str:
+        return fit.lane.code.removeprefix("C")
+
+    best = fits[0]
+    lighter = [f for f in fits[1:] if round(f.hours, 1) < round(best.hours, 1)]
+    if lighter:
+        f = min(lighter, key=lambda f: f.hours)
+        reason = f"El {number(f)} tiene menos horas, pero ahí coincidiría con otro {family} o tendría que esperarlo."
+    elif best.hours <= 0:
+        reason = "Está vacío."
+    elif len(fits) > 1 and all(round(f.hours, 1) > round(best.hours, 1) for f in fits[1:]):
+        reason = "Es el que menos horas tiene por jugar de todos."
+    else:
+        reason = "Es de los que menos horas tienen por jugar."
+    return {"code": best.lane.code, "color": best.lane.color, "hours": round(best.hours, 1), "reason": reason}
+
+
+@router.get("/add-hints")
+async def add_hints(
+    igdb_id: Optional[int] = None,
+    game_id: Optional[int] = None,
+    subgenre_id: Optional[int] = None,
+    session: Session = Depends(get_session),
+):
+    """Para la hoja de añadir: el subgénero que sale de IGDB y el carril que mejor le viene al juego."""
+    from ..lanes import lane_fits
+    from ..subgenre_guess import find_subgenre, guess_for
+    from .lanes import _schedule
+
+    game = session.get(Game, game_id) if game_id else None
+    if game is None and igdb_id:
+        game = session.exec(select(Game).where(Game.igdb_id == igdb_id)).first()
+    entry = session.exec(select(Entry).where(Entry.game_id == game.id)).first() if game else None
+
+    own = session.get(Subgenre, subgenre_id) if subgenre_id else None
+    if own is None and entry and entry.subgenre_id:
+        own = session.get(Subgenre, entry.subgenre_id)
+    if own is not None:
+        family, subgenre = own.family, {"id": own.id, "label": own.label, "source": "tuyo"}
+    else:
+        source = game
+        igdb = igdb_id or (game.igdb_id if game else None)
+        if igdb and (source is None or not (source.genres or source.themes)) and get_service().igdb.configured:
+            try:
+                data = await get_service().igdb.game(igdb)
+                if data:
+                    source = _with_igdb(game or Game(name=data["name"]), data)
+            except Exception:  # sin IGDB se recomienda carril igualmente
+                pass
+        found = guess_for(source) if source else None
+        family, subgenre = None, None
+        if found:
+            family = found[0]
+            row = find_subgenre(session, *found) or Subgenre(family=found[0], variant=found[1])
+            subgenre = {"id": row.id, "label": row.label, "source": "igdb"}
+
+    hours = remaining_hours(game, entry) if game else None
+    fits = lane_fits(_schedule(session), family, hours, game.id if game else None)
+    return {"subgenre": subgenre, "lane": _lane_advice(fits, family)}
+
+
 class AddGame(BaseModel):
     igdb_id: Optional[int] = None
     name: Optional[str] = None
@@ -274,6 +368,7 @@ async def add_game(body: AddGame, background: BackgroundTasks, session: Session 
         raise HTTPException(422, "Hace falta igdb_id o name.")
     name = body.name
     release = None
+    data = None
     if body.igdb_id and not name:
         service = get_service()
         if not service.igdb.configured:
@@ -295,6 +390,11 @@ async def add_game(body: AddGame, background: BackgroundTasks, session: Session 
         if not session.get(Subgenre, body.subgenre_id):
             raise HTTPException(422, "Ese subgénero no existe.")
         entry.subgenre_id = body.subgenre_id
+    else:
+        from ..subgenre_guess import fill_subgenre
+
+        target = session.get(GameList, body.list_id) if body.list_id else None
+        fill_subgenre(session, entry, _with_igdb(game, data) if data else game, bool(target and target.role == "relleno"))
     if body.tags is not None:
         entry.tags = body.tags
     if body.estimate_hours is not None:
@@ -465,15 +565,21 @@ class Place(BaseModel):
 @router.put("/games/{game_id}/place")
 def move_game(game_id: int, body: Place, session: Session = Depends(get_session)):
     """Mueve el juego a un solo sitio: la cola de un carril, una lista o la wishlist (se quita de los demás)."""
-    from ..place import set_place
+    from ..place import current_place, set_place
 
     game = session.get(Game, game_id)
     if not game:
         raise HTTPException(404, "No existe ese juego.")
+    was = current_place(session, game_id)
     try:
         set_place(session, game, body.place)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    if was == "wishlist" and body.place != "wishlist":
+        from ..subgenre_guess import fill_subgenre
+
+        if fill_subgenre(session, get_or_create_entry(session, game), game):
+            session.commit()
     return game_detail(session, game)
 
 

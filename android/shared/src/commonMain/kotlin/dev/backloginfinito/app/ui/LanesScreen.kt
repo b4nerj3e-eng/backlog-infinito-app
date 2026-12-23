@@ -180,7 +180,7 @@ fun LanesScreen() {
   }
 
   if (storeSheet) {
-    ModalBottomSheet(onDismissRequest = { storeSheet = false }, containerColor = Palette.surface) {
+    ModalBottomSheet(onDismissRequest = { storeSheet = false }, containerColor = Palette.sheet) {
       NewPurchasesSheet(
         storeGames.value?.games.orEmpty(),
         onAdd = { g ->
@@ -201,7 +201,7 @@ fun LanesScreen() {
         suggestLane = null
         justFinished = null
       },
-      containerColor = Palette.surface,
+      containerColor = Palette.sheet,
     ) {
       SuggestionsSheet(code, justFinished) { gameId, now ->
         suggestLane = null

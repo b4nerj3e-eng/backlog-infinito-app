@@ -326,7 +326,7 @@ private fun RotationSheet(out: RellenoOut, onDismiss: () -> Unit, onSaved: () ->
   val goal = remember { androidx.compose.runtime.mutableStateMapOf<Int, String>().apply { trackers.forEach { put(it.id, it.dailyGoal.orEmpty()) } } }
   var saving by remember { mutableStateOf(false) }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.surface) {
+  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.sheet) {
     LazyColumn(Modifier.padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       item {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

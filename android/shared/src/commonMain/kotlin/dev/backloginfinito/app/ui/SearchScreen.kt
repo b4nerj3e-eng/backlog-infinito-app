@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.backloginfinito.app.data.AddGameBody
 import dev.backloginfinito.app.data.SearchResult
+import dev.backloginfinito.app.data.SubgenreHint
 import kotlinx.coroutines.delay
 
 @Composable
@@ -206,13 +207,17 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
   var format by remember { mutableStateOf("Digital") }
   var service by remember { mutableStateOf("") }
   var subgenreId by remember { mutableStateOf<Int?>(null) }
+  // Subgénero según IGDB (o el que ya tuviera) y carril que mejor le viene, contando todos
+  val hints = rememberLoad(subgenreId) { app.api.addHints(igdbId = result.igdbId, gameId = result.gameId, subgenreId = subgenreId) }
+  var auto by remember { mutableStateOf<SubgenreHint?>(null) }
+  LaunchedEffect(hints.value) { if (subgenreId == null) hints.value?.let { auto = it.subgenre } }
   var lane by remember { mutableStateOf<String?>(null) }
   var saving by remember { mutableStateOf(false) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    containerColor = Palette.surface,
+    containerColor = Palette.sheet,
   ) {
     Column(
       Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
@@ -280,10 +285,19 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
         }
       }
 
-      Section("Subgénero") {
+      val picked = subgenres.value?.firstOrNull { it.id == subgenreId }
+      val summary =
+        when {
+          picked != null -> "${picked.label} · elegido por ti"
+          auto != null -> auto!!.label + if (auto!!.source == "igdb") " · según IGDB" else ""
+          hints.value == null && hints.errorMessage == null -> "Mirando en IGDB…"
+          else -> "IGDB no lo aclara: puedes elegirlo tú"
+        }
+      Collapsible("Subgénero", summary) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           subgenres.value?.forEach { s ->
-            SoftChip(selected = subgenreId == s.id, onClick = { subgenreId = if (subgenreId == s.id) null else s.id }, label = { Text(s.label) })
+            val on = s.id == (subgenreId ?: auto?.id)
+            SoftChip(selected = on, onClick = { subgenreId = if (subgenreId == s.id) null else s.id }, label = { Text(s.label) })
           }
         }
       }
@@ -293,11 +307,11 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
         Section("O directamente a la cola de un carril") {
           FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             lanesOut.lanes.forEach { l ->
-              SoftChip(selected = lane == l.code, onClick = { lane = if (lane == l.code) null else l.code }, label = { Text(l.code) })
+              SoftChip(selected = lane == l.code, onClick = { lane = if (lane == l.code) null else l.code }, label = { Text("${l.code} · ${fmtHours(l.remainingHours)}") })
             }
           }
-          lanesOut.nextToFinish?.let {
-            Text("El carril ${it.code.removePrefix("C")} se libera antes.", color = Palette.warning, fontSize = 11.5.sp)
+          hints.value?.lane?.let { hint ->
+            LaneAdvice(hint, selected = lane == hint.code) { lane = if (lane == hint.code) null else hint.code }
           }
         }
       }

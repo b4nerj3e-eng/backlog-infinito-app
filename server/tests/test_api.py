@@ -929,3 +929,63 @@ def test_daily_level_goal_marks_itself(client):
     client.patch(f"/api/tracker-items/{item['id']}", json={"level": 86})
     row = next(r for r in client.get("/api/relleno").json()["today"] if r["tracker_id"] == t["id"])
     assert row["done"] and row["goal"] == "Sube 1 nivel a Monk (85 → 86)"
+
+
+def test_collection_search_includes_wishlist(client):
+    """El buscador de Colección mira también la wishlist, sin fijarse en acentos ni signos."""
+    from sqlmodel import Session
+
+    from app import db
+    from app.models import Entry, Game
+
+    with Session(db.get_engine()) as s:
+        for name, wish in (("Granblue Fantasy: Relink", True), ("God of War Ragnarök", False)):
+            g = Game(name=name)
+            s.add(g)
+            s.commit()
+            s.add(Entry(game_id=g.id, wishlist=wish, in_collection=not wish))
+        s.commit()
+
+    def names(**params):
+        out = client.get("/api/games", params={"view": "all", "group": "none", **params}).json()
+        return [c["name"] for g in out["groups"] for c in g["items"]]
+
+    assert names(q="granblue") == ["Granblue Fantasy: Relink"]
+    assert names(q="fantasy relink") == ["Granblue Fantasy: Relink"]
+    assert names(q="ragnarok") == ["God of War Ragnarök"]
+    assert names(q="zelda") == []
+    assert "Granblue Fantasy: Relink" not in names()  # «Todo» sigue sin la wishlist
+
+
+def test_adding_a_game_fills_its_subgenre_and_recommends_a_lane(client, fake_metadata):
+    igdb, _, _ = fake_metadata
+    igdb.games[901] = {"name": "Granblue Fantasy: Relink", "genres": ["Role-playing (RPG)"], "developers": ["Cygames"]}
+    igdb.games[902] = {"name": "Sin datos"}
+    _load(client)
+    lanes = client.get("/api/lanes").json()["lanes"]
+
+    hints = client.get("/api/add-hints", params={"igdb_id": 901}).json()
+    assert hints["subgenre"]["label"] == "JRPG" and hints["subgenre"]["source"] == "igdb"
+    assert hints["lane"]["code"] in {l["code"] for l in lanes} and hints["lane"]["reason"]
+    # Sin subgénero que choque, el de menos horas de todos
+    lightest = min(lanes, key=lambda l: l["remaining_hours"])
+    hints = client.get("/api/add-hints", params={"igdb_id": 902}).json()
+    assert hints["subgenre"] is None and hints["lane"]["code"] == lightest["code"]
+
+    # Al añadirlo sin elegir subgénero, se pone solo; si se elige otro, manda el elegido
+    game = client.post("/api/games", json={"igdb_id": 901}).json()
+    assert game["subgenre"]["label"] == "JRPG"
+    other = next(s for s in client.get("/api/subgenres").json() if s["label"] != "JRPG")
+    igdb.games[903] = {**igdb.games[901], "name": "Otro JRPG"}
+    game = client.post("/api/games", json={"igdb_id": 903, "subgenre_id": other["id"]}).json()
+    assert game["subgenre"]["id"] == other["id"]
+
+
+def test_moving_out_of_the_wishlist_fills_the_subgenre(client, fake_metadata):
+    igdb, _, _ = fake_metadata
+    igdb.games[901] = {"name": "Granblue Fantasy: Relink", "genres": ["Role-playing (RPG)"], "developers": ["Cygames"]}
+    _load(client)
+    gid = client.post("/api/games", json={"igdb_id": 901, "destination": "wishlist"}).json()["id"]
+    client.patch(f"/api/games/{gid}/entry", json={"clear_subgenre": True})
+    game = client.put(f"/api/games/{gid}/place", json={"place": "lane:C1"}).json()
+    assert game["subgenre"]["label"] == "JRPG" and game["lane"]["code"] == "C1"

@@ -71,9 +71,9 @@ def guess(game: Game) -> Optional[tuple[str, Optional[str]]]:
 
 
 def _subgenre(session: Session, family: str, variant: Optional[str]) -> Subgenre:
-    for s in session.exec(select(Subgenre).where(Subgenre.family == family)).all():
-        if (s.variant or None) == variant:
-            return s
+    s = find_subgenre(session, family, variant)
+    if s is not None:
+        return s
     s = Subgenre(family=family, variant=variant)
     session.add(s)
     session.flush()
@@ -119,6 +119,29 @@ def known_relleno(name: str) -> Optional[tuple[str, Optional[str]]]:
         if n.startswith(k):
             return KNOWN_RELLENO[k]
     return None
+
+
+def guess_for(game: Game, relleno: bool = False) -> Optional[tuple[str, Optional[str]]]:
+    """Subgénero para un juego que se añade, ya con los nombres que se usan en la app."""
+    g = (known_relleno(game.name) if relleno else None) or guess(game)
+    return MERGE_SUBGENRES.get(g, g) if g else None
+
+
+def find_subgenre(session: Session, family: str, variant: Optional[str]) -> Optional[Subgenre]:
+    found = session.exec(select(Subgenre).where(Subgenre.family == family)).all()
+    return next((s for s in found if (s.variant or None) == variant), None)
+
+
+def fill_subgenre(session: Session, entry: Entry, game: Game, relleno: bool = False) -> bool:
+    """Pone el subgénero que sale de IGDB si el juego no tiene ninguno."""
+    if entry.subgenre_id is not None:
+        return False
+    g = guess_for(game, relleno)
+    if g is None:
+        return False
+    entry.subgenre_id = _subgenre(session, *g).id
+    session.add(entry)
+    return True
 
 
 def _list_hints(session: Session) -> dict[int, str]:

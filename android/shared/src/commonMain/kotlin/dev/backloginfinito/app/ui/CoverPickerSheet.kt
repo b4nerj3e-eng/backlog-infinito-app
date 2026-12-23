@@ -52,7 +52,7 @@ fun CoverPickerSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDeta
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    containerColor = Palette.surface,
+    containerColor = Palette.sheet,
   ) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text("Portada", style = MaterialTheme.typography.titleLarge)
