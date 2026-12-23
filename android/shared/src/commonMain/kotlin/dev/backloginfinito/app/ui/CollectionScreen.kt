@@ -291,7 +291,13 @@ fun CollectionScreen() {
           if (group != "none") {
             item(span = { GridItemSpan(maxLineSpan) }, key = "h-${g.key}") {
               Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle(g.key)
+                Dot(chipColor(g.key), 12.dp)
+                Text(
+                  g.key,
+                  style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                  color = chipColor(g.key),
+                  modifier = Modifier.padding(start = 9.dp),
+                )
                 Text("  ${g.count}", color = Palette.textMuted, fontSize = 14.sp)
                 Box(Modifier.weight(1f))
                 Text("${fmtThousands(g.hours)} h", color = Palette.textMuted, fontSize = 12.sp)

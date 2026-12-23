@@ -277,7 +277,7 @@ private fun TrackerRow(t: Tracker, onClick: () -> Unit) {
         t.rotationWeek?.let { Text("S$it", color = Palette.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         Text("${t.done}/${t.total}", color = Palette.textMuted, fontSize = 13.sp)
       }
-      ProgressLine(if (t.total > 0) t.done.toFloat() / t.total else 0f, Palette.good, height = 4.dp)
+      ProgressLine(if (t.total > 0) t.done.toFloat() / t.total else 0f, colorFor(t.title), height = 4.dp)
       Text(nextLabel(t), color = Palette.textMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
   }
@@ -1270,14 +1270,22 @@ private fun TodayRing(done: Int, total: Int) {
 
 @Composable
 private fun TodayItem(r: dev.backloginfinito.app.data.TodayRow, onOpen: () -> Unit, onLog: () -> Unit, onToggle: () -> Unit) {
+  // El del carril si es del backlog; si no, uno fijo por juego
+  val color = Palette.parse(r.color, colorFor(r.game))
   Row(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpen).alpha(if (r.done) 0.55f else 1f),
+    Modifier.fillMaxWidth()
+      .alpha(if (r.done) 0.55f else 1f)
+      .clip(RoundedCornerShape(20.dp))
+      .background(Palette.surface)
+      .background(tintBrush(color))
+      .clickable(onClick = onOpen)
+      .padding(10.dp),
     horizontalArrangement = Arrangement.spacedBy(14.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Cover(r.coverUrl, r.game, Modifier.width(66.dp).height(88.dp), showName = false)
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      r.badge?.let { Text(it, color = if (r.kind == "backlog") Palette.accent else Palette.textMuted, fontSize = 12.5.sp, fontWeight = FontWeight.Medium) }
+      r.badge?.let { Text(it, color = color, fontSize = 12.5.sp, fontWeight = FontWeight.Medium) }
       Text(r.game, fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
       Text(
         r.goal,
@@ -1286,7 +1294,7 @@ private fun TodayItem(r: dev.backloginfinito.app.data.TodayRow, onOpen: () -> Un
         lineHeight = 17.sp,
         textDecoration = if (r.done) TextDecoration.LineThrough else null,
       )
-      r.detail?.let { Text(it, color = Palette.textMuted, fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+      r.detail?.let { Text(it, color = Color(0xFFD0D3D9), fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
     }
     if (r.gameId != null) {
       RoundButton(Icons.Outlined.Timer, "Registrar sesión", onLog, size = 38.dp, background = Color.Transparent, tint = Palette.textMuted)

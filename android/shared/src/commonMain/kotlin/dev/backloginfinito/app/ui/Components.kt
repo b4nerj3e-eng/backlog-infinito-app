@@ -185,7 +185,7 @@ fun Pill(text: String, color: Color = Palette.textMuted, background: Color = Pal
   )
 }
 
-/** Chip de elegir: blanco si está marcado, translúcido y sin borde si no. */
+/** Chip de elegir: del color de la pestaña si está marcado, translúcido y sin borde si no. */
 @Composable
 fun SoftChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, leadingIcon: @Composable (() -> Unit)? = null) {
   FilterChip(
@@ -198,7 +198,7 @@ fun SoftChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Un
     colors =
       FilterChipDefaults.filterChipColors(
         containerColor = Palette.glass,
-        selectedContainerColor = Palette.text,
+        selectedContainerColor = Palette.pick,
         selectedLabelColor = Palette.background,
         labelColor = Palette.text,
       ),
@@ -214,6 +214,9 @@ fun WarningText(text: String, modifier: Modifier = Modifier, trailing: ImageVect
     if (trailing != null) Icon(trailing, contentDescription = null, tint = Palette.warning, modifier = Modifier.size(16.dp))
   }
 }
+
+/** Fondo de una fila teñido con el color de su carril o juego. */
+fun tintBrush(color: Color): Brush = Brush.horizontalGradient(listOf(color.copy(alpha = 0.40f), color.copy(alpha = 0.14f)))
 
 @Composable
 fun Dot(color: Color, size: Dp = 8.dp) {

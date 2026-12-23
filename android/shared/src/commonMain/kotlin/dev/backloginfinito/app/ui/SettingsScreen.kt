@@ -592,9 +592,9 @@ private fun AppearanceCard() {
       themes.forEach { t ->
         val selected = Palette.theme.key == t.key
         Row(
-          Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+          Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
             .background(t.surface)
-            .border(if (selected) 2.dp else 1.dp, if (selected) t.accent else t.outline, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .border(if (selected) 2.dp else 1.dp, if (selected) t.accent else t.outline, androidx.compose.foundation.shape.RoundedCornerShape(50))
             .clickable {
               Palette.theme = t
               app.prefs.theme = t.key
@@ -603,7 +603,7 @@ private fun AppearanceCard() {
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Box(Modifier.size(14.dp).clip(androidx.compose.foundation.shape.CircleShape).background(t.accent))
+          Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) { t.tabs.forEach { Dot(it, 13.dp) } }
           Text(t.name, fontSize = 13.sp, color = Palette.text, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
         }
       }
@@ -621,8 +621,23 @@ private fun AppearanceCard() {
         )
       }
     }
+    if (app.backdropMode != "none") {
+      Text("Intensidad", color = Palette.textMuted, fontSize = 12.5.sp)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("soft" to "Suave", "normal" to "Normal", "vivid" to "Viva").forEach { (key, label) ->
+          SoftChip(
+            selected = app.backdropLevel == key,
+            onClick = {
+              app.backdropLevel = key
+              app.prefs.backdropLevel = key
+            },
+            label = { Text(label) },
+          )
+        }
+      }
+    }
     Text(
-      "La imagen sale de IGDB o SteamGridDB (la cabecera o una captura del juego) y se oscurece para que se lea todo bien.",
+      "En Carriles el fondo toma los colores del juego que tienes en marcha. La imagen sale de IGDB o SteamGridDB (la cabecera o una captura del juego) y se oscurece para que se lea todo bien.",
       color = Palette.textQuiet,
       fontSize = 12.sp,
     )

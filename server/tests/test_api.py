@@ -73,6 +73,15 @@ def test_lanes_bring_wide_art(client, session):
     assert url() == "https://images.igdb.com/cabecera.jpg"
 
 
+def test_today_row_has_lane_color(client):
+    _load(client)
+    lane = client.get("/api/lanes").json()["lanes"][0]
+    client.put(f"/api/lanes/active/{lane['current']['id']}", json={"active": True})
+    row = next(r for r in client.get("/api/relleno").json()["today"] if r["kind"] == "backlog")
+    assert (row["badge"], row["color"]) == ("C1", lane["color"])
+    assert row["color"]
+
+
 def test_reorder_and_move_between_lanes(client):
     _load(client)
     lanes = client.get("/api/lanes").json()["lanes"]
