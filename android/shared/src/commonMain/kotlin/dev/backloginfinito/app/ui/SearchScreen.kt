@@ -30,6 +30,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,7 +53,11 @@ import kotlinx.coroutines.delay
 fun SearchScreen() {
   val app = LocalApp.current
   var query by rememberSaveable { mutableStateOf("") }
-  var results by remember { mutableStateOf<List<SearchResult>?>(null) }
+  // Al volver a la pestaña con una búsqueda escrita, sus resultados siguen ahí
+  var results by remember {
+    @Suppress("UNCHECKED_CAST")
+    mutableStateOf(app.cache[listOf("search", query.trim())] as List<SearchResult>?)
+  }
   var error by remember { mutableStateOf<String?>(null) }
   var loading by remember { mutableStateOf(false) }
   var adding by remember { mutableStateOf<SearchResult?>(null) }
@@ -72,11 +78,12 @@ fun SearchScreen() {
       results = null
       return@LaunchedEffect
     }
+    if (searchTick == 0 && results != null && app.cache[listOf("search", q)] === results) return@LaunchedEffect
     delay(350) // espera a que se deje de escribir
     loading = true
     error = null
     try {
-      results = app.api.search(q).results
+      results = app.api.search(q).results.also { app.cache[listOf("search", q)] = it }
     } catch (e: Exception) {
       if (e is kotlinx.coroutines.CancellationException) throw e
       error = e.message
@@ -94,6 +101,18 @@ fun SearchScreen() {
       placeholder = { Text("Busca un juego") },
       singleLine = true,
       shape = RoundedCornerShape(50),
+      colors =
+        OutlinedTextFieldDefaults.colors(
+          unfocusedContainerColor = Palette.field,
+          focusedContainerColor = Palette.field,
+          unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+          focusedBorderColor = Palette.pick,
+          cursorColor = Palette.pick,
+          unfocusedPlaceholderColor = Color(0xFFD0D3D9),
+          focusedPlaceholderColor = Color(0xFFD0D3D9),
+          unfocusedLeadingIconColor = Palette.pick,
+          focusedLeadingIconColor = Palette.pick,
+        ),
       modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
     )
     if (query.trim().length >= 2) {

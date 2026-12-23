@@ -137,7 +137,7 @@ def next_item(items: list[TrackerItem], kind: str, goals: Optional[dict] = None)
 
 
 def tracker_out(session: Session, tracker: Tracker, with_items: bool = False) -> dict:
-    from .serialize import game_card
+    from .serialize import game_art, game_card
 
     game = session.get(Game, tracker.game_id)
     items = tracker_items(session, tracker.id)
@@ -175,6 +175,8 @@ def tracker_out(session: Session, tracker: Tracker, with_items: bool = False) ->
         "next": item_out(nxt, goals) if nxt else None,
     }
     if with_items:
+        if game:
+            out["game"]["background_url"] = game_art(game)  # cabecera de la ficha
         out["items"] = [item_out(i, goals) for i in items]
         from .integrations import load_profile, source_for
 

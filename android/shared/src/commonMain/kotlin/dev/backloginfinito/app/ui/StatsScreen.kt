@@ -49,7 +49,7 @@ private fun monthLabel(m: String): String {
 @Composable
 fun StatsScreen() {
   val app = LocalApp.current
-  val data = rememberLoad { app.api.stats() }
+  val data = rememberLoad(cache = "stats") { app.api.stats() }
   PullToRefreshBox(isRefreshing = false, onRefresh = { data.reload() }) {
     LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
       item {

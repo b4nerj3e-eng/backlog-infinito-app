@@ -79,7 +79,7 @@ private val statuses = listOf("pendiente", "jugando", "pausado", "terminado", "c
 @Composable
 fun GameScreen(gameId: Int, onBack: () -> Unit) {
   val app = LocalApp.current
-  val data = rememberLoad(gameId) { app.api.game(gameId) }
+  val data = rememberLoad(gameId, cache = "game") { app.api.game(gameId) }
   val game = data.value
   when {
     game != null -> GameContent(game, onBack, onChange = { data.set(it); app.changed() })
@@ -169,7 +169,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
   var sessionDialog by remember { mutableStateOf(false) }
   var sessionsVersion by remember { mutableStateOf(0) }
   var finishDialog by remember { mutableStateOf(false) }
-  val subgenres = rememberLoad { app.api.subgenres() }
+  val subgenres = rememberLoad(cache = "subgenres") { app.api.subgenres() }
 
   fun patch(vararg pairs: Pair<String, Any?>) {
     val body = buildJsonObject {
