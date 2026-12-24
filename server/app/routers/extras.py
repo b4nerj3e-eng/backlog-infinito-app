@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from sqlmodel import Session, select
 
-from .. import backup, deals, stores
+from .. import backup, deals, notices, stores
 from ..db import get_session
 from ..models import Copy, StoreGame
 from ..serialize import game_card
@@ -111,6 +111,7 @@ async def wishlist_deals(force: bool = False, session: Session = Depends(get_ses
     """Precios de la wishlist, primero los que están más rebajados."""
     client = deals.get_client()
     games = await deals.refresh_deals(session, force)
+    notices.collect(session)  # el móvil pide esto cada 6 h: así queda apuntado lo mismo que avisa
     rows = [{**game_card(session, g), "deal": deals.deal_out(g)} for g in games]
     rows.sort(key=lambda r: (r["deal"] is None, -((r["deal"] or {}).get("cut") or 0), r["name"].lower()))
     return {"configured": client.configured, "country": client.country, "games": rows}
@@ -137,6 +138,19 @@ def new_store_games(session: Session = Depends(get_session)):
 def get_alerts(session: Session = Depends(get_session)):
     """Avisos que tienes que resolver tú (token de PlayStation caducado…)."""
     return stores.alerts(session)
+
+
+@router.get("/notices")
+def get_notices(session: Session = Depends(get_session)):
+    """Historial de avisos, del más nuevo al más viejo."""
+    notices.collect(session)
+    return notices.history(session)
+
+
+@router.post("/notices/seen")
+def notices_seen(session: Session = Depends(get_session)):
+    notices.mark_seen(session)
+    return notices.history(session)
 
 
 @router.post("/stores/sync")

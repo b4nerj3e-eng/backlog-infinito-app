@@ -423,14 +423,10 @@ async def add_game(body: AddGame, background: BackgroundTasks, session: Session 
     elif body.destination == "wishlist":
         place = None if entry.in_collection else "wishlist"
     else:
+        from ..place import reserva_place
+
         gl = session.get(GameList, body.list_id) if body.list_id else None
-        if gl is None:
-            gl = session.exec(select(GameList).where(GameList.role == "reserva")).first()
-        if gl is None:
-            gl = GameList(name="Reserva", role="reserva")
-            session.add(gl)
-            session.flush()
-        place = f"list:{gl.id}"
+        place = f"list:{gl.id}" if gl else reserva_place(session)
     if place:
         session.flush()
         set_place(session, game, place)

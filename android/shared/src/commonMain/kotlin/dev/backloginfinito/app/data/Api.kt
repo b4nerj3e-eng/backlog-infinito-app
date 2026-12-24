@@ -312,6 +312,10 @@ class Api(baseUrl: String, private val token: String) {
 
   suspend fun alerts(): List<AlertOut> = getJson("/api/alerts")
 
+  suspend fun notices(): NoticesOut = getJson("/api/notices")
+
+  suspend fun noticesSeen(): NoticesOut = send<NoticesOut, JsonObject>("POST", "/api/notices/seen", null)
+
   suspend fun deals(force: Boolean = false): DealsOut = getJson("/api/deals") { if (force) parameter("force", true) }
 
   suspend fun exportBackup(): ByteArray = check(http.get(url("/api/backup"))).body()

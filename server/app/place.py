@@ -28,6 +28,16 @@ def relleno_hidden_list_ids(session: Session) -> set[int]:
     return {gl.id for gl in session.exec(select(GameList).where(GameList.role == "relleno")).all() if "reserva" in gl.name.lower()}
 
 
+def reserva_place(session: Session) -> str:
+    """La lista Reserva (la crea si no existe)."""
+    gl = session.exec(select(GameList).where(GameList.role == "reserva")).first()
+    if gl is None:
+        gl = GameList(name="Reserva", role="reserva")
+        session.add(gl)
+        session.flush()
+    return f"list:{gl.id}"
+
+
 def set_place(session: Session, game: Game, place: Optional[str]) -> None:
     """place: lane:C2 | list:3 | wishlist | None (fuera de todo, p. ej. terminado)."""
     from .routers.lanes import _mark_current_playing, _renumber
@@ -60,6 +70,10 @@ def set_place(session: Session, game: Game, place: Optional[str]) -> None:
             raise ValueError("Esa lista no existe.")
         n = len(session.exec(select(ListItem).where(ListItem.list_id == gl.id)).all())
         session.add(ListItem(list_id=gl.id, game_id=game.id, position=n + 1))
+    if touched_lanes and not (place or "").startswith("lane:"):
+        from .today import set_active
+
+        set_active(session, game.id, False)  # fuera de los carriles ya no es lo que juegas ahora
     touch(entry)
     session.flush()
     for lane_id in touched_lanes:

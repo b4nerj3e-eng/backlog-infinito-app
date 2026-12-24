@@ -41,7 +41,6 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -78,9 +77,7 @@ fun LanesScreen() {
   var finishing by remember { mutableStateOf<GameCard?>(null) }
   var suggestLane by remember { mutableStateOf<String?>(null) }
   var justFinished by remember { mutableStateOf<String?>(null) }
-  val storeGames = rememberLoad(cache = "store-games") { app.api.newStoreGames() }
   val alerts = rememberLoad(cache = "alerts") { runCatching { app.api.alerts() }.getOrDefault(emptyList()) }
-  var storeSheet by remember { mutableStateOf(false) }
 
   var layout by remember { mutableStateOf(app.prefs.lanesLayout) }
 
@@ -105,9 +102,12 @@ fun LanesScreen() {
               .joinToString(" · ") + "\nFin del backlog: ${fmtMonthYear(it.endWithFullLanes)} · ${fmtHours(it.hoursPerDay)} al día"
           },
           trailing = {
-            LanesLayoutPicker(layout) {
-              layout = it
-              app.prefs.lanesLayout = it
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              NoticesButton()
+              LanesLayoutPicker(layout) {
+                layout = it
+                app.prefs.lanesLayout = it
+              }
             }
           },
         )
@@ -115,9 +115,6 @@ fun LanesScreen() {
       when {
         lanes != null -> {
           alerts.value.orEmpty().forEach { a -> item(key = "alert-${a.key}") { AlertBanner(a) } }
-          storeGames.value?.games?.takeIf { it.isNotEmpty() }?.let { news ->
-            item { NewPurchasesBanner(news.size) { storeSheet = true } }
-          }
           val playing = if (layout == "cards" || layout == "compact") playingLanes(lanes) else emptyList()
           if (playing.isNotEmpty()) {
             item(key = "playing") {
@@ -176,22 +173,6 @@ fun LanesScreen() {
         justFinished = game.name
         suggestLane = code
       }
-    }
-  }
-
-  if (storeSheet) {
-    ModalBottomSheet(onDismissRequest = { storeSheet = false }, containerColor = Palette.sheet) {
-      NewPurchasesSheet(
-        storeGames.value?.games.orEmpty(),
-        onAdd = { g ->
-          storeSheet = false
-          app.run {
-            storeGames.set(app.api.storeGameHandled(g.id))
-            app.searchFor(g.name)
-          }
-        },
-        onIgnore = { g -> app.run { storeGames.set(app.api.storeGameHandled(g.id)) } },
-      )
     }
   }
 
@@ -452,6 +433,14 @@ private fun LaneCard(lane: LaneOut, onFinish: (GameCard) -> Unit, onReorder: (Li
   }
 }
 
+/** Saca un juego de su carril: vuelve a la Reserva y el siguiente de la cola ocupa su puesto. */
+internal fun backToReserva(app: AppState, itemId: Int, name: String) =
+  app.run {
+    app.api.removeFromLane(itemId)
+    app.changed()
+    app.toast("$name está ahora en la Reserva")
+  }
+
 /** «Cola: 8 · 287 h…» que se despliega para ordenarla o quitar juegos. */
 @Composable
 private fun LaneQueue(lane: LaneOut, onReorder: (List<Int>) -> Unit) {
@@ -479,7 +468,7 @@ private fun LaneQueue(lane: LaneOut, onReorder: (List<Int>) -> Unit) {
       )
     }
     if (expanded) {
-      QueueList(queue, color, onReorder, onRemove = { item -> app.run { app.api.removeFromLane(item.itemId!!); app.changed() } })
+      QueueList(queue, color, onReorder, onRemove = { item -> backToReserva(app, item.itemId!!, item.name) })
     }
   }
 }
@@ -555,8 +544,11 @@ private fun QueueList(
         SmallIconButton(Icons.Outlined.KeyboardArrowDown, "Bajar", enabled = index < queue.lastIndex) {
           onReorder(ids.toMutableList().apply { add(index + 1, removeAt(index)) })
         }
-        SmallIconButton(Icons.Outlined.Close, "Quitar de la cola") { onRemove(item) }
+        SmallIconButton(Icons.Outlined.Close, "Sacar del carril y pasar a la Reserva") { onRemove(item) }
       }
+    }
+    if (queue.isNotEmpty()) {
+      Text("La X saca el juego del carril y lo pasa a la Reserva.", color = Palette.textQuiet, fontSize = 11.5.sp, modifier = Modifier.padding(top = 4.dp))
     }
   }
 }
@@ -635,62 +627,6 @@ private fun SuggestionsSheet(code: String, finished: String?, onPick: (Int, Bool
 
 private fun lanes(out: LanesOut?, game: GameCard): String? =
   out?.lanes?.firstOrNull { lane -> lane.items.any { it.itemId == game.itemId } }?.code
-
-@Composable
-private fun NewPurchasesBanner(count: Int, onOpen: () -> Unit) {
-  Row(
-    Modifier.padding(horizontal = 20.dp, vertical = 5.dp)
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(14.dp))
-      .background(Palette.surfaceHigh)
-      .clickable(onClick = onOpen)
-      .padding(horizontal = 14.dp, vertical = 12.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    Icon(Icons.Outlined.ShoppingBag, contentDescription = null, tint = Palette.accent)
-    Text(
-      if (count == 1) "Tienes 1 juego nuevo en Steam" else "Tienes $count juegos nuevos en Steam",
-      fontWeight = FontWeight.SemiBold,
-      modifier = Modifier.weight(1f),
-    )
-    Text("Ver", color = Palette.accent, fontWeight = FontWeight.Bold)
-  }
-}
-
-@Composable
-private fun NewPurchasesSheet(
-  games: List<dev.backloginfinito.app.data.StoreGame>,
-  onAdd: (dev.backloginfinito.app.data.StoreGame) -> Unit,
-  onIgnore: (dev.backloginfinito.app.data.StoreGame) -> Unit,
-) {
-  val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-  Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Text("Compras nuevas en Steam", style = MaterialTheme.typography.titleMedium)
-    Text(
-      "Decide si los quieres en la colección. Al añadir, se abre el buscador con el nombre.",
-      color = Palette.textMuted,
-      fontSize = 12.5.sp,
-    )
-    if (games.isEmpty()) Text("No hay nada pendiente.", color = Palette.textMuted)
-    games.forEach { g ->
-      Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-          g.name,
-          style = MaterialTheme.typography.titleSmall,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-          modifier =
-            Modifier.weight(1f).clickable(enabled = g.url != null) {
-              g.url?.let { uriHandler.openUri(it) }
-            },
-        )
-        TextButton(onClick = { onIgnore(g) }) { Text("Ignorar") }
-        TextButton(onClick = { onAdd(g) }) { Text("Añadir") }
-      }
-    }
-  }
-}
 
 @Composable
 private fun SmallIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {

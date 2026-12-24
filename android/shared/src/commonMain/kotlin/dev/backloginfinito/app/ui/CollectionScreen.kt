@@ -48,7 +48,9 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -85,6 +87,7 @@ private val wishlistSorts = listOf("price" to "Precio", "cut" to "Descuento")
 
 private val sorts = listOf("hltb" to "Duración", "remaining" to "Horas restantes", "name" to "Nombre", "release" to "Lanzamiento", "added" to "Fecha de alta", "completed" to "Fecha de terminado", "rating" to "Nota")
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CollectionScreen() {
   val app = LocalApp.current
@@ -98,6 +101,7 @@ fun CollectionScreen() {
   val isList = layout == "list" || layout == "detail"
 
   val lists = rememberLoad(cache = "lists") { app.api.lists() }
+  val storeGames = rememberLoad(cache = "store-games") { app.api.newStoreGames() }
   val showDeals = view == "wishlist" && listId == null
   val deals = rememberLoad(showDeals, cache = "deals") { if (showDeals) app.api.deals() else null }
   val dealById = deals.value?.games.orEmpty().associate { it.id to it.deal }
@@ -272,6 +276,10 @@ fun CollectionScreen() {
       }
     }
 
+    storeGames.value?.games?.takeIf { it.isNotEmpty() && !searchOpen }?.let { news ->
+      item(span = { GridItemSpan(maxLineSpan) }, key = "store-games") { NewPurchasesBanner(news.size) { app.purchasesOpen = true } }
+    }
+
     if (showDeals && deals.value?.configured == false) {
       item(span = { GridItemSpan(maxLineSpan) }) {
         Text(
@@ -343,6 +351,21 @@ fun CollectionScreen() {
       }
     }
   }
+  }
+  if (app.purchasesOpen) {
+    ModalBottomSheet(onDismissRequest = { app.purchasesOpen = false }, containerColor = Palette.sheet) {
+      NewPurchasesSheet(
+        storeGames.value?.games.orEmpty(),
+        onAdd = { g ->
+          app.purchasesOpen = false
+          app.run {
+            storeGames.set(app.api.storeGameHandled(g.id))
+            app.searchFor(g.name)
+          }
+        },
+        onIgnore = { g -> app.run { storeGames.set(app.api.storeGameHandled(g.id)) } },
+      )
+    }
   }
   editing?.let { game -> EditGameSheet(game, onDismiss = { editing = null }, onSaved = { editing = null }) }
   if (bulkOpen) {

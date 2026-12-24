@@ -204,6 +204,20 @@ class StoreGame(SQLModel, table=True):
     game_id: Optional[int] = Field(default=None, index=True)
 
 
+class Notice(SQLModel, table=True):
+    """Aviso ya dado (mínimo histórico, lanzamiento, fallo del servidor, compra nueva), para verlo después."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    kind: str  # low | release | alert | store
+    key: str = Field(index=True)  # identifica el aviso para no repetirlo
+    title: str
+    text: str = ""
+    game_id: Optional[int] = None
+    created_at: datetime = Field(default_factory=utcnow)
+    active: bool = True  # sigue siendo verdad (el precio sigue en mínimo, el fallo sin arreglar…)
+    seen: bool = False
+
+
 # --- Fase 2: Relleno (checklists de MMO y gachas) y objetivos ---
 
 
