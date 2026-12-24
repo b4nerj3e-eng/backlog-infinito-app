@@ -9,9 +9,10 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from .. import app_settings
+from ..advisor import BEST, because, headlines
 from ..catalog import get_or_create_entry, touch
 from ..db import get_session
-from ..lanes import build_schedule, find_clashes, suggestions_for_lane
+from ..lanes import build_schedule, find_clashes, playing_now, suggestions_for_lane
 from ..models import Entry, Game, GameList, Lane, LaneItem, ListItem, Status
 from ..sessions import effective_hours_per_day
 from ..serialize import game_card, schedule_out, scheduled_item_out
@@ -20,7 +21,7 @@ from ..importers.carriles_excel import LANE_COLORS
 router = APIRouter(prefix="/api/lanes", tags=["carriles"])
 
 
-def _schedule(session: Session, today: Optional[date] = None):
+def _schedule(session: Session, today: Optional[date] = None, fill_today: bool = False):
     from .. import app_settings
     from ..today import active_games
 
@@ -30,6 +31,7 @@ def _schedule(session: Session, today: Optional[date] = None):
         today,
         parallel=app_settings.parallel_games(session),
         active_ids=active_games(session),
+        fill_today=fill_today,
     )
 
 
@@ -195,17 +197,23 @@ def finish_item(item_id: int, body: Finish = Finish(), session: Session = Depend
     set_active(session, item.game_id, False)
     session.flush()
     schedule = _schedule(session)
+    entered = None
     if was_active and app_settings.parallel_games(session) > 0:
         # Ocupa su hueco el juego que el cálculo pone a empezar hoy: pasa a «Jugando ahora».
         active = set(active_games(session))
-        for sl in schedule.lanes:
-            c = sl.current
-            if c and c.start == schedule.today and c.game.id not in active:
-                set_active(session, c.game.id, True)
-                schedule = _schedule(session)
-                break
+        planned = _schedule(session, fill_today=True)
+        ready = [
+            (sl.lane.code, sl.current)
+            for sl in planned.lanes
+            if sl.current and sl.current.start == planned.today and sl.current.game.id not in active
+        ]
+        if ready:
+            code, c = min(ready, key=lambda cs: cs[1].turn or 0)
+            set_active(session, c.game.id, True)
+            entered = {"code": code, "game": c.game.name, "game_id": c.game.id, "why": because(c.why[:2])}
+            schedule = _schedule(session)
     session.commit()
-    return schedule_out(session, schedule)
+    return {**schedule_out(session, schedule), "entered": entered}
 
 
 class Active(BaseModel):
@@ -270,18 +278,24 @@ def suggestions(code: str, limit: int = 10, session: Session = Depends(get_sessi
         if entry.game_id in reserve_ids or entry.wishlist:
             if entry.status in (Status.terminado, Status.completado, Status.abandonado):
                 continue
-            candidates.append((session.get(Game, entry.game_id), entry))
+            candidates.append((session.get(Game, entry.game_id), entry, entry.game_id in reserve_ids or entry.in_collection))
     picked = suggestions_for_lane(session, schedule, code, candidates, limit)
     lane_s = next(sl for sl in schedule.lanes if sl.lane.code == code)
     clashes = find_clashes(schedule)
-    busy = sorted(
-        {sl.current.subgenre.label for sl in schedule.lanes if sl.lane.code != code and sl.current and sl.current.subgenre}
-    )
+    playing = playing_now(schedule)
+    busy = sorted({si.subgenre.label for c, si in playing if c != code and si.subgenre})
     return {
         "lane": code,
         "current": scheduled_item_out(session, lane_s.current, clashes) if lane_s.current else None,
+        "playing": any(c == code for c, _ in playing),
         "busy": busy,
         "results": [
-            {**game_card(session, g, e), "source": "reserva" if g.id in reserve_ids else "wishlist"} for g, e, _ in picked
+            {
+                **game_card(session, s.game, s.entry),
+                "source": "reserva" if s.game.id in reserve_ids else "wishlist",
+                "why": s.score.reasons(4 if title == BEST else 2),
+                "headline": title,
+            }
+            for s, title in zip(picked, headlines([p.score for p in picked]))
         ],
     }

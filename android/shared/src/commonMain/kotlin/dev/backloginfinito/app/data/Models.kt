@@ -49,8 +49,10 @@ data class GameCard(
   val notes: String? = null,
   val clashes: List<Clash> = emptyList(),
   val active: Boolean = false,
-  // Solo en sugerencias
+  // Solo en sugerencias: de dónde sale y por qué se propone
   val source: String? = null,
+  val why: List<String> = emptyList(),
+  val headline: String? = null,
 )
 
 @Serializable
@@ -79,6 +81,7 @@ data class NextUp(
   val hours: Double? = null,
   val start: String? = null,
   val end: String? = null,
+  val why: String? = null,
 )
 
 @Serializable
@@ -106,6 +109,8 @@ data class LanesOut(
   @SerialName("end_of_last_lane") val endOfLastLane: String? = null,
   @SerialName("first_to_empty") val firstToEmpty: FirstToEmpty? = null,
   @SerialName("next_to_finish") val nextToFinish: NextToFinish? = null,
+  /** Al terminar un juego: cuál ocupa su hueco. */
+  val entered: NextUp? = null,
   val lanes: List<LaneOut> = emptyList(),
 )
 
@@ -274,6 +279,7 @@ data class SuggestionsOut(
   val lane: String,
   val results: List<GameCard>,
   val current: GameCard? = null,
+  val playing: Boolean = false,
   val busy: List<String> = emptyList(),
 )
 
