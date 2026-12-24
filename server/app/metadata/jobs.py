@@ -99,6 +99,14 @@ def _sync_stores_and_mmos() -> None:
                 await integrations.sync_all(session)
         except Exception:  # pragma: no cover
             log.exception("Fallo sincronizando MMOs")
+        try:
+            from .. import deals, notices
+
+            with Session(get_engine()) as session:
+                await deals.refresh_deals(session)
+                notices.collect(session)
+        except Exception:  # pragma: no cover
+            log.exception("Fallo apuntando los avisos")
 
     asyncio.run(run())
 

@@ -337,6 +337,15 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
             PillButton(if (game.wishlist) "Lo tengo: añadir" else "Añadir", null, { addSheet = true }, Modifier.weight(1f), color = laneColor)
           }
         }
+        if (lane != null && !lane.done) {
+          Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Palette.parse(lane.color).copy(alpha = 0.16f)).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("En el carril ${lane.code.removePrefix("C")}", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { backToReserva(app, lane.itemId, game.name) }) { Text("Pasar a la Reserva", color = Palette.parse(lane.color)) }
+          }
+        }
         val copy = game.copies.firstOrNull { it.kind == "principal" } ?: game.copies.firstOrNull()
         val where = listOfNotNull(copy?.platform, copy?.playPlatform?.takeIf { it != copy?.platform }, copy?.service).distinct()
         if (where.isNotEmpty() || game.tags.isNotEmpty() || copy?.format != null) {

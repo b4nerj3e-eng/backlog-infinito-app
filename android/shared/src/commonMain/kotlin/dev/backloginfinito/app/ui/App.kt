@@ -106,6 +106,8 @@ class AppState(
     val (group, sort, desc) = prefs.collectionOrder("pending")
     load("games", "pending", null, group, sort, desc, "", prefs.showFinished) { api.games("pending", null, group, sort, desc) }
     load("lists") { api.lists() }
+    load("notices") { api.notices() }
+    load("store-games") { api.newStoreGames() }
     load("relleno") { api.relleno() }
     load("stats") { api.stats() }
     load("releases") { api.wishlistReleases(30) }
@@ -140,6 +142,15 @@ class AppState(
   fun openCollection(view: String) {
     stack.clear()
     collectionView = view
+    tab = 1
+  }
+
+  /** Colección abre las compras nuevas de la tienda (desde los avisos). */
+  var purchasesOpen by mutableStateOf(false)
+
+  fun openPurchases() {
+    stack.clear()
+    purchasesOpen = true
     tab = 1
   }
 

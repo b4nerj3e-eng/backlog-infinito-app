@@ -240,7 +240,13 @@ def undo_item(item_id: int, session: Session = Depends(get_session)):
 
 @router.delete("/items/{item_id}")
 def delete_item(item_id: int, session: Session = Depends(get_session)):
+    """Saca un juego del carril. Vuelve a la Reserva, para que no se quede sin sitio."""
+    from ..place import reserva_place, set_place
+
     item = _item(session, item_id)
+    if not item.done:
+        set_place(session, session.get(Game, item.game_id), reserva_place(session))
+        return schedule_out(session, _schedule(session))
     lane_id = item.lane_id
     session.delete(item)
     session.flush()

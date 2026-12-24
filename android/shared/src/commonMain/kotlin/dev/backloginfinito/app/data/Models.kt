@@ -757,6 +757,23 @@ data class YearDetail(
 @Serializable data class Backdrop(val url: String? = null, @SerialName("game_id") val gameId: Int? = null, val name: String? = null)
 
 
+/** Avisos ya dados, para volver a verlos. */
+@Serializable data class NoticesOut(val unseen: Int = 0, val items: List<NoticeOut> = emptyList())
+
+/** [kind]: low (mínimo histórico), release (lanzamiento), alert (fallo del servidor) o store (compra nueva). */
+@Serializable
+data class NoticeOut(
+  val id: Int,
+  val kind: String,
+  val title: String,
+  val text: String = "",
+  @SerialName("game_id") val gameId: Int? = null,
+  @SerialName("cover_url") val coverUrl: String? = null,
+  @SerialName("created_at") val createdAt: String? = null,
+  val active: Boolean = true,
+  val seen: Boolean = true,
+)
+
 /** Aviso que tienes que resolver tú (p. ej. renovar el NPSSO de PlayStation). */
 @Serializable
 data class AlertOut(

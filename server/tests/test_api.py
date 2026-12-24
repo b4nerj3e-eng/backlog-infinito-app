@@ -989,3 +989,72 @@ def test_moving_out_of_the_wishlist_fills_the_subgenre(client, fake_metadata):
     client.patch(f"/api/games/{gid}/entry", json={"clear_subgenre": True})
     game = client.put(f"/api/games/{gid}/place", json={"place": "lane:C1"}).json()
     assert game["subgenre"]["label"] == "JRPG" and game["lane"]["code"] == "C1"
+
+
+def test_removing_from_a_lane_goes_back_to_reserva(client, session):
+    from app.today import active_games
+
+    _load(client)
+    c1 = client.get("/api/lanes").json()["lanes"][0]
+    current, following = [i for i in c1["items"] if not i["done"]][:2]
+    client.put(f"/api/lanes/active/{current['id']}", json={"active": True})
+    assert active_games(session) == [current["id"]]
+    out = client.delete(f"/api/lanes/items/{current['item_id']}").json()
+    assert out["lanes"][0]["current"]["id"] == following["id"]
+    reserva = next(l for l in client.get("/api/lists").json() if l["role"] == "reserva")
+    game = client.get(f"/api/games/{current['id']}").json()
+    assert game["place"] == f"list:{reserva['id']}" and game["lane"] is None
+    assert game["status"] == "pendiente"
+    session.expire_all()
+    assert active_games(session) == []
+
+
+def test_notice_history(client, session):
+    from datetime import date, timedelta
+
+    from app import stores
+    from app.models import Entry, Game
+
+    today = date.today()
+    game = Game(name="Hades II", release_date=today, deal={"price": 9.99, "low": 9.99, "cut": 50, "currency": "EUR", "shop": "Steam"})
+    old = Game(name="Celeste", release_date=today - timedelta(days=400))
+    session.add_all([game, old])
+    session.flush()
+    session.add_all([Entry(game_id=game.id, wishlist=True), Entry(game_id=old.id, wishlist=True)])
+    session.commit()
+
+    def titles():
+        return [n["title"] for n in client.get("/api/notices").json()["items"]]
+
+    assert sorted(titles()) == ["Mínimo histórico: Hades II", "Ya ha salido: Hades II"]
+    assert len(titles()) == 2  # no se repiten al volver a mirar
+    out = client.get("/api/notices").json()
+    low = next(n for n in out["items"] if n["kind"] == "low")
+    assert out["unseen"] == 2 and low["text"] == "9,99 € en Steam (−50 %)" and low["game_id"] == game.id
+    assert client.post("/api/notices/seen").json()["unseen"] == 0
+
+    # Sube de precio: queda en el historial como pasado. Vuelve a bajar: avisa otra vez
+    game.deal = {**game.deal, "price": 20}
+    session.add(game)
+    session.commit()
+    assert next(n for n in client.get("/api/notices").json()["items"] if n["kind"] == "low")["active"] is False
+    game.deal = {**game.deal, "price": 9.99}
+    session.add(game)
+    session.commit()
+    out = client.get("/api/notices").json()
+    assert out["unseen"] == 1 and sum(n["kind"] == "low" for n in out["items"]) == 2
+
+    # Una compra de Steam también queda apuntada
+    library = [{"store_id": "1", "name": "Hades"}]
+
+    async def fake():
+        return list(library)
+
+    stores.set_fetcher(fake)
+    try:
+        client.post("/api/stores/sync")
+        library.append({"store_id": "2", "name": "Balatro"})
+        client.post("/api/stores/sync")
+        assert "Compra nueva en Steam: Balatro" in titles()
+    finally:
+        stores.set_fetcher(None)
