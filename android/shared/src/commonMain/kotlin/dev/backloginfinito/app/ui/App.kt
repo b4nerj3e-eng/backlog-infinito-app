@@ -106,6 +106,7 @@ class AppState(
     val (group, sort, desc) = prefs.collectionOrder("pending")
     load("games", "pending", null, group, sort, desc, "", prefs.showFinished) { api.games("pending", null, group, sort, desc) }
     load("lists") { api.lists() }
+    load("notices") { api.notices() }
     load("store-games") { api.newStoreGames() }
     load("relleno") { api.relleno() }
     load("stats") { api.stats() }

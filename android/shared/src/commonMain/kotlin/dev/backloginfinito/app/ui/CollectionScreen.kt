@@ -177,14 +177,17 @@ fun CollectionScreen() {
           inset = 0.dp,
           subtitle = data.value?.let { "${it.count} ${if (it.count == 1) "juego" else "juegos"} · ${fmtThousands(it.hours)} h por jugar" },
           trailing = {
-            RoundButton(
-              if (searchOpen) androidx.compose.material.icons.Icons.Outlined.Close else androidx.compose.material.icons.Icons.Outlined.Search,
-              if (searchOpen) "Cerrar búsqueda" else "Buscar en tu colección",
-              onClick = {
-                if (searchOpen) query = ""
-                searchOpen = !searchOpen
-              },
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              NoticesButton()
+              RoundButton(
+                if (searchOpen) androidx.compose.material.icons.Icons.Outlined.Close else androidx.compose.material.icons.Icons.Outlined.Search,
+                if (searchOpen) "Cerrar búsqueda" else "Buscar en tu colección",
+                onClick = {
+                  if (searchOpen) query = ""
+                  searchOpen = !searchOpen
+                },
+              )
+            }
           },
         )
         if (searchOpen) {

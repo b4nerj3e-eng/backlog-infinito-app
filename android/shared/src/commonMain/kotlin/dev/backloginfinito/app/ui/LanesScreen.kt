@@ -102,12 +102,9 @@ fun LanesScreen() {
               .joinToString(" · ") + "\nFin del backlog: ${fmtMonthYear(it.endWithFullLanes)} · ${fmtHours(it.hoursPerDay)} al día"
           },
           trailing = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              NoticesButton()
-              LanesLayoutPicker(layout) {
-                layout = it
-                app.prefs.lanesLayout = it
-              }
+            LanesLayoutPicker(layout) {
+              layout = it
+              app.prefs.lanesLayout = it
             }
           },
         )
