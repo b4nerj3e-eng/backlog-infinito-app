@@ -3,8 +3,8 @@
 Regla: juegas a la vez N juegos (ajuste «juegos a la vez», 2 por defecto) y las
 horas del día se reparten entre los que estén en marcha. Si hay marcados «Jugando
 ahora», solo esos están en marcha hoy; si no, los carriles en orden. Cuando acabas uno, el hueco pasa al carril
-que lleva más tiempo esperando sin repetir el subgénero de lo que está en marcha
-(los demás carriles hacen cola). Con N = número de
+que mejor encaja (advisor.py: cambiar de género, lo que le queda a cada carril, lo que lleva esperando, tu
+prioridad…), sin repetir el subgénero de lo que está en marcha. Los demás carriles hacen cola. Con N = número de
 carriles sale la regla del Excel: cada carril avanza a horas_al_día / carriles.
 """
 from __future__ import annotations
@@ -17,8 +17,12 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
+from . import advisor
 from .catalog import estimate_hours, remaining_hours
-from .models import Entry, Game, Lane, LaneItem, Subgenre
+from .deals import deal_out
+from .models import Entry, Game, Goal, Lane, LaneItem, Subgenre
+
+MONTHS = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
 
 
 @dataclass
@@ -32,6 +36,8 @@ class ScheduledItem:
     position: Optional[int] = None  # 1 = jugando ahora
     start: Optional[date] = None
     end: Optional[date] = None
+    why: list[str] = field(default_factory=list)  # por qué le toca a este y no a otro carril
+    turn: Optional[int] = None  # orden en que el cálculo lo ha puesto a jugar
 
 
 @dataclass
@@ -64,6 +70,7 @@ class Schedule:
     today: date
     parallel: int = 0  # juegos a la vez; 0 = todos los carriles
     active_ids: set[int] = field(default_factory=set)  # marcados «Jugando ahora»
+    profile: advisor.Profile = field(default_factory=advisor.Profile)
 
     @property
     def slots(self) -> int:
@@ -109,16 +116,43 @@ def _round_days(days: float) -> int:
     return int(math.floor(days + 0.5))
 
 
+def player_profile(session: Session, today: date) -> advisor.Profile:
+    """Lo que el consejero sabe de ti: notas, abandonos, objetivos de este mes y de este año, y sagas."""
+    rows = session.exec(
+        select(Game, Entry, Subgenre)
+        .join(Entry, Entry.game_id == Game.id)
+        .join(Subgenre, Subgenre.id == Entry.subgenre_id, isouter=True)
+    ).all()
+    goals = {}
+    for goal in session.exec(select(Goal).where(Goal.year == today.year, Goal.done == False)).all():  # noqa: E712
+        if goal.game_id and goal.month in (None, today.month):
+            if goal.month or goal.game_id not in goals:
+                goals[goal.game_id] = MONTHS[goal.month - 1] if goal.month else "este año"
+    return advisor.profile_from(((g, e, s.family if s else None) for g, e, s in rows), goals)
+
+
+def last_finished(schedule: Schedule) -> list[advisor.Last]:
+    """Lo terminado en los carriles, de lo más nuevo a lo más viejo."""
+    done = [si for sl in schedule.lanes for si in sl.items if si.item.done and si.item.done_at]
+    done.sort(key=lambda si: (si.item.done_at, si.item.id or 0), reverse=True)
+    return [_as_last(si) for si in done]
+
+
+def _as_last(si: ScheduledItem) -> advisor.Last:
+    return advisor.Last(si.game.name, si.subgenre.family if si.subgenre else None, si.total_hours)
+
+
 def build_schedule(
     session: Session,
     hours_per_day: float,
     today: Optional[date] = None,
     parallel: int = 0,
     active_ids: Optional[list[int]] = None,
+    fill_today: bool = False,
 ) -> Schedule:
     today = today or date.today()
     lanes = session.exec(select(Lane).order_by(Lane.position, Lane.code)).all()
-    schedule = Schedule(lanes=[], hours_per_day=hours_per_day, today=today, parallel=parallel, active_ids=set(active_ids or []))
+    schedule = Schedule(lanes=[], hours_per_day=hours_per_day, today=today, parallel=parallel, active_ids=set(active_ids or []), profile=player_profile(session, today))
 
     for lane in lanes:
         sl = ScheduledLane(lane=lane)
@@ -144,12 +178,16 @@ def build_schedule(
             sl.items.append(si)
         schedule.lanes.append(sl)
 
-    _simulate(schedule, schedule.active_ids)
+    _simulate(schedule, schedule.active_ids, fill_today=fill_today)
     return schedule
 
 
-def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
-    """Pone fechas de inicio y fin jugando `slots` juegos a la vez (días sin redondear, como en el Excel)."""
+def _simulate(schedule: Schedule, active_ids: set[int], advised: bool = True, fill_today: bool = False) -> None:
+    """Pone fechas de inicio y fin jugando `slots` juegos a la vez (días sin redondear, como en el Excel).
+
+    `advised`: al acabar un juego, el hueco es para el carril que mejor encaja; si no, para el que más espera.
+    `fill_today`: hoy también se llenan los huecos libres, aunque haya juegos marcados.
+    """
     hpd = schedule.hours_per_day
     if hpd <= 0:
         return
@@ -162,6 +200,8 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
     for i in queues:
         dones = [si.item.done_at for si in schedule.lanes[i].items if si.item.done and si.item.done_at]
         last_turn[i] = float((max(dones) - today).days) if dones else -1e9
+    finished_before = last_finished(schedule)
+    turns_given = 0
     running: dict[int, float] = {}  # carril -> horas que le quedan al juego en curso
     now = 0.0
 
@@ -169,10 +209,13 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
         return today + timedelta(days=_round_days(t))
 
     def start(i: int) -> None:
+        nonlocal turns_given
         # Arranca el siguiente juego del carril; los de duración desconocida no ocupan tiempo.
         while queues.get(i):
             si = queues[i][0]
             si.start = day(now)
+            turns_given += 1
+            si.turn = turns_given
             if si.remaining_hours is None:
                 queues[i].pop(0)
                 continue
@@ -183,6 +226,29 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
     def family(i: int) -> Optional[str]:
         sub = queues[i][0].subgenre if queues.get(i) else None
         return sub.family if sub else None
+
+    def choose(waiting: list[int]) -> int:
+        if not advised or schedule.parallel <= 0 or not finished_before:
+            return min(waiting, key=lambda i: (last_turn[i], i))
+        turns = {
+            i: advisor.Turn(
+                code=schedule.lanes[i].lane.code,
+                family=family(i),
+                game=queues[i][0].game,
+                entry=queues[i][0].entry,
+                remaining=queues[i][0].remaining_hours,
+                games=len(queues[i]),
+                load=sum(si.remaining_hours or 0 for si in queues[i]),
+                waited=now - last_turn[i] if last_turn[i] > -1e8 else None,
+            )
+            for i in waiting
+        }
+        playing = [_as_last(queues[i][0]) for i in running]
+        others = list(turns.values())
+        scores = {i: advisor.score_turn(t, others, finished_before, playing, schedule.profile) for i, t in turns.items()}
+        best = max(waiting, key=lambda i: (round(scores[i].points, 3), -i))
+        queues[best][0].why = scores[best].reasons()
+        return best
 
     def fill() -> None:
         while len(running) < slots:
@@ -197,7 +263,7 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
                 if not free and running:
                     return
                 waiting = free or waiting
-            start(min(waiting, key=lambda i: (last_turn[i], i)))
+            start(choose(waiting))
 
     # Primero los carriles cuyo juego en curso está marcado «Jugando ahora».
     for i, q in list(queues.items()):
@@ -205,7 +271,7 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
             start(i)
     # Si has marcado alguno, hoy juegas solo esos (todas las horas para ellos);
     # los huecos libres se llenan cuando acabe uno. Sin marcados, se llenan ya.
-    if not running:
+    if not running or fill_today:
         fill()
 
     while running:
@@ -224,42 +290,74 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
             si = queues[i].pop(0)
             si.end = day(now)
             last_turn[i] = now
+            finished_before.insert(0, _as_last(si))
             if not queues[i]:
                 queues.pop(i)
         fill()
 
 
+@dataclass
+class Suggestion:
+    game: Game
+    entry: Entry
+    family: Optional[str]
+    score: advisor.Score
+
+
+def playing_now(schedule: Schedule) -> list[tuple[str, ScheduledItem]]:
+    """Los juegos en marcha hoy, con su carril."""
+    return [
+        (sl.lane.code, sl.current)
+        for sl in schedule.lanes
+        if sl.current and sl.current.start and sl.current.start <= schedule.today
+    ]
+
+
 def suggestions_for_lane(
-    session: Session, schedule: Schedule, lane_code: str, candidates: list[tuple[Game, Entry]], limit: int = 10
-) -> list[tuple[Game, Entry, Optional[Subgenre]]]:
-    """Juegos de Reserva y Wishlist que no repiten subgénero con lo que se juega en los otros carriles."""
-    busy_families = set()
-    queued_ids = set()
+    session: Session, schedule: Schedule, lane_code: str, candidates: list[tuple[Game, Entry, bool]], limit: int = 10
+) -> list[Suggestion]:
+    """Juegos de la Reserva y la wishlist para un carril, del que mejor encaja al que peor y con sus motivos.
+
+    candidates: (juego, ficha, si ya lo tienes). No salen los que repiten subgénero con lo que juegas ahora en otro
+    carril ni los que aún no se han publicado.
+    """
+    playing = playing_now(schedule)
+    busy = {si.subgenre.family for code, si in playing if code != lane_code and si.subgenre}
+    here = next((si for code, si in playing if code == lane_code), None)
+    finished = last_finished(schedule)
+    in_lanes = set()
+    queued: dict[str, float] = {}
     for sl in schedule.lanes:
         for si in sl.items:
-            queued_ids.add(si.game.id)
-        if sl.lane.code == lane_code:
-            continue
-        if sl.current and sl.current.subgenre:
-            busy_families.add(sl.current.subgenre.family)
-
-    priority_rank = {"Alta": 0, "Media": 1, "Baja": 2}
+            in_lanes.add(si.game.id)
+            if not si.item.done and si.subgenre:
+                queued[si.subgenre.family] = queued.get(si.subgenre.family, 0) + (si.remaining_hours or 0)
+    ctx = advisor.Context(
+        today=schedule.today,
+        hours_per_day=schedule.speed if schedule.parallel > 0 else schedule.hours_per_day,
+        last=_as_last(here) if here else (finished[0] if finished else None),
+        queued=queued,
+        profile=schedule.profile,
+    )
     out = []
-    for game, entry in candidates:
-        if game.id in queued_ids:
+    for game, entry, owned in candidates:
+        if game.id in in_lanes or (game.release_date and game.release_date > schedule.today):
             continue
         sub = session.get(Subgenre, entry.subgenre_id) if entry.subgenre_id else None
-        if sub and sub.family in busy_families:
+        family = sub.family if sub else None
+        if family in busy:
             continue
-        out.append((game, entry, sub))
-    out.sort(
-        key=lambda t: (
-            priority_rank.get(t[1].priority or "", 3),
-            estimate_hours(t[0], t[1]) if estimate_hours(t[0], t[1]) is not None else 9999,
-            t[0].name.lower(),
-        )
-    )
-    return out[:limit]
+        score = advisor.score_candidate(game, entry, family, remaining_hours(game, entry), deal_out(game), owned, ctx)
+        out.append(Suggestion(game, entry, family, score))
+    # Variedad también en la lista: cada juego del mismo género que otro ya propuesto pierde algo de peso
+    picked: list[Suggestion] = []
+    seen: dict[Optional[str], int] = {}
+    while out and len(picked) < limit:
+        best = max(out, key=lambda c: (round(c.score.points - (7 * seen.get(c.family, 0) if c.family else 0), 3), -c.game.id))
+        out.remove(best)
+        picked.append(best)
+        seen[best.family] = seen.get(best.family, 0) + 1
+    return picked
 
 
 @dataclass
@@ -302,7 +400,7 @@ def lane_fits(
         copies = [replace(sl, items=[replace(si, start=None, end=None) for si in sl.items]) for sl in lanes]
         copies[target].items.append(new)
         sim = replace(schedule, lanes=copies)
-        _simulate(sim, schedule.active_ids)
+        _simulate(sim, schedule.active_ids, advised=False)
         return new, sim
 
     fits = []

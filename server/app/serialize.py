@@ -5,6 +5,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
+from .advisor import because
 from .catalog import estimate_hours, remaining_hours
 from .deals import deal_out
 from .stores import store_playtime
@@ -244,7 +245,7 @@ def _next_to_finish(schedule: Schedule) -> Optional[dict]:
     ]
     next_up = None
     if upcoming:
-        code, si = min(upcoming, key=lambda cs: (cs[1].start, cs[0]))
+        code, si = min(upcoming, key=lambda cs: (cs[1].start, cs[1].turn or 0))
         next_up = {
             "code": code,
             "game": si.game.name,
@@ -253,5 +254,6 @@ def _next_to_finish(schedule: Schedule) -> Optional[dict]:
             "hours": round(si.remaining_hours, 1) if si.remaining_hours is not None else None,
             "start": si.start,
             "end": si.end,
+            "why": because(si.why[:2]),
         }
     return {"code": sl.lane.code, "game": sl.current.game.name, "end": end, "next_game": nxt, "next_up": next_up}

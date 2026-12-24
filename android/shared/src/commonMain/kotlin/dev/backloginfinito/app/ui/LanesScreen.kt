@@ -51,6 +51,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import dev.backloginfinito.app.data.GameCard
 import dev.backloginfinito.app.data.LaneOut
 import dev.backloginfinito.app.data.LanesOut
+import dev.backloginfinito.app.data.NextUp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +79,7 @@ fun LanesScreen() {
   var finishing by remember { mutableStateOf<GameCard?>(null) }
   var suggestLane by remember { mutableStateOf<String?>(null) }
   var justFinished by remember { mutableStateOf<String?>(null) }
+  var entered by remember { mutableStateOf<NextUp?>(null) }
   val alerts = rememberLoad(cache = "alerts") { runCatching { app.api.alerts() }.getOrDefault(emptyList()) }
 
   var layout by remember { mutableStateOf(app.prefs.lanesLayout) }
@@ -166,7 +169,9 @@ fun LanesScreen() {
       finishing = null
       val code = lanes(data.value, game)
       app.run {
-        data.set(app.api.finish(game.itemId!!, status, rating, review, hours, finishedOn))
+        val out = app.api.finish(game.itemId!!, status, rating, review, hours, finishedOn)
+        data.set(out)
+        entered = out.entered
         justFinished = game.name
         suggestLane = code
       }
@@ -178,12 +183,15 @@ fun LanesScreen() {
       onDismissRequest = {
         suggestLane = null
         justFinished = null
+        entered = null
       },
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
       containerColor = Palette.sheet,
     ) {
-      SuggestionsSheet(code, justFinished) { gameId, now ->
+      SuggestionsSheet(code, justFinished, entered) { gameId, now ->
         suggestLane = null
         justFinished = null
+        entered = null
         app.run {
           data.set(app.api.addToLane(code, gameId, now))
           app.toast(if (now) "Ahora juegas a otro en $code" else "Añadido a la cola de $code")
@@ -303,7 +311,7 @@ private fun NextNotice(lanes: LanesOut, onSuggest: (String) -> Unit) {
   val next = lanes.nextToFinish ?: return
   val app = LocalApp.current
   val color = Palette.parse(lanes.lanes.firstOrNull { it.code == next.code }?.color)
-  Row(
+  Column(
     Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
       .fillMaxWidth()
       .clip(RoundedCornerShape(22.dp))
@@ -311,35 +319,37 @@ private fun NextNotice(lanes: LanesOut, onSuggest: (String) -> Unit) {
       .background(color.copy(alpha = 0.32f))
       .clickable(enabled = next.nextUp?.gameId != null) { next.nextUp?.gameId?.let { app.openGame(it) } }
       .padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalArrangement = Arrangement.spacedBy(9.dp),
   ) {
-    Icon(Icons.Outlined.Schedule, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text("${next.code} se libera hacia el ${fmtDayMonth(next.end)}", color = Color(0xFFD8DADF), fontSize = 12.5.sp)
-      Text(
-        (next.nextUp?.game ?: next.nextGame)?.let { "Luego, $it" } ?: "No hay nada en cola",
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 18.sp,
-        maxLines = 3,
-        overflow = TextOverflow.Ellipsis,
-      )
-      next.nextUp?.let { up ->
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      Icon(Icons.Outlined.Schedule, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("${next.code} se libera hacia el ${fmtDayMonth(next.end)}", color = Color(0xFFD8DADF), fontSize = 12.5.sp)
         Text(
-          listOfNotNull(up.code, up.subgenre, up.hours?.let { fmtHours(it) }, up.end?.let { "hasta el ${fmtDate(it)}" }).joinToString(" · "),
-          color = Color(0xFFD0D3D9),
-          fontSize = 12.sp,
-          lineHeight = 15.sp,
+          (next.nextUp?.game ?: next.nextGame)?.let { "Luego, $it" } ?: "No hay nada en cola",
+          fontWeight = FontWeight.Medium,
+          fontSize = 15.sp,
+          lineHeight = 18.sp,
+          maxLines = 3,
+          overflow = TextOverflow.Ellipsis,
         )
+        next.nextUp?.let { up ->
+          Text(
+            listOfNotNull(up.code, up.subgenre, up.hours?.let { fmtHours(it) }, up.end?.let { "hasta el ${fmtDate(it)}" }).joinToString(" · "),
+            color = Color(0xFFD0D3D9),
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+          )
+        }
+      }
+      Box(
+        Modifier.height(38.dp).clip(RoundedCornerShape(50)).background(color).clickable { onSuggest(next.code) }.padding(horizontal = 15.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text("Sugerir", color = Palette.background, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1, softWrap = false)
       }
     }
-    Box(
-      Modifier.height(38.dp).clip(RoundedCornerShape(50)).background(color).clickable { onSuggest(next.code) }.padding(horizontal = 15.dp),
-      contentAlignment = Alignment.Center,
-    ) {
-      Text("Sugerir", color = Palette.background, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1, softWrap = false)
-    }
+    next.nextUp?.why?.let { Text(it, color = Color(0xFFE4E6EA), fontSize = 13.sp, lineHeight = 17.5.sp) }
   }
 }
 
@@ -550,74 +560,107 @@ private fun QueueList(
   }
 }
 
+/** Qué meter en un carril: lo que entra ahora y propuestas de la Reserva y la wishlist, cada una con sus motivos. */
 @Composable
-private fun SuggestionsSheet(code: String, finished: String?, onPick: (Int, Boolean) -> Unit) {
+private fun SuggestionsSheet(code: String, finished: String?, entered: NextUp?, onPick: (Int, Boolean) -> Unit) {
   val app = LocalApp.current
   val data = rememberLoad(code) { app.api.suggestions(code) }
-  Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text(
-      if (finished != null) "$finished, hecho. ¿Qué sigue en ${laneName(code).lowercase()}?" else "Para la cola de ${laneName(code).lowercase()}",
-      style = MaterialTheme.typography.titleMedium,
-    )
-    val out = data.value
-    out?.current?.let { next ->
-      Column(
-        Modifier.fillMaxWidth()
-          .clip(RoundedCornerShape(12.dp))
-          .background(if (next.clashes.isEmpty()) Palette.surfaceHigh else Palette.warningBg)
-          .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-      ) {
-        Text("Ahora entra de la cola", color = Palette.textMuted, fontSize = 12.sp)
-        Text(next.name, style = MaterialTheme.typography.titleSmall)
-        Text(
-          listOfNotNull(next.subgenre?.label, fmtHours(next.remainingHours), next.end?.let { "acaba ${fmtDate(it)}" }).joinToString(" · "),
-          color = Palette.textMuted,
-          fontSize = 12.sp,
-        )
-        next.clashes.forEach { c ->
-          Text("Coincide con ${c.game} (${laneName(c.lane).lowercase()}), también ${c.family}", color = Palette.warning, fontSize = 12.sp)
+  val out = data.value
+  LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    item {
+      Text(
+        if (finished != null) "$finished, hecho" else "Sugerencias para ${laneName(code).lowercase()}",
+        style = MaterialTheme.typography.titleLarge,
+      )
+    }
+    if (entered != null) {
+      item {
+        InfoCard("Ahora te toca · ${entered.code}", entered.game, entered.why)
+      }
+    } else {
+      out?.current?.let { c ->
+        item {
+          InfoCard(
+            if (out.playing) "Ahora juegas en este carril" else "El siguiente de su cola",
+            c.name,
+            listOfNotNull(c.subgenre?.label, fmtHours(c.remainingHours), c.end?.let { "acaba ${fmtDate(it)}" }).joinToString(" · "),
+            c.clashes.map { "Coincide con ${it.game} (${laneName(it.lane).lowercase()}), también ${it.family}" },
+          )
         }
       }
     }
-    if (finished != null && out?.current == null && out != null) {
-      Text("La cola de este carril está vacía. Elige qué entra:", color = Palette.textMuted, fontSize = 12.5.sp)
+    item {
+      Text(
+        "De tu Reserva y tu wishlist" +
+          (out?.busy?.takeIf { it.isNotEmpty() }?.let { ", sin repetir lo que juegas en otro carril (${it.joinToString(", ")})" } ?: ""),
+        color = Palette.textMuted,
+        fontSize = 13.sp,
+      )
     }
-    Text(
-      "Recomendados de la Reserva y la Wishlist" +
-        (out?.busy?.takeIf { it.isNotEmpty() }?.let { ", sin repetir lo que juegas en otros carriles (${it.joinToString(", ")})." } ?: "."),
-      color = Palette.textMuted,
-      fontSize = 12.5.sp,
-    )
     when {
-      out != null && out.results.isEmpty() -> Text("No hay sugerencias.", color = Palette.textMuted)
-      out != null ->
-        LazyColumn {
-          items(out.results, key = { it.id }) { g ->
-            Row(
-              Modifier.fillMaxWidth().padding(vertical = 8.dp),
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Cover(g.coverUrl, g.name, Modifier.width(44.dp).height(60.dp), corner = 8.dp, showName = false)
-              Column(Modifier.weight(1f)) {
-                Text(g.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                  listOfNotNull(g.subgenre?.label, fmtHours(g.estimateHours), if (g.source == "wishlist") "wishlist" else "reserva")
-                    .joinToString(" · "),
-                  color = Palette.textMuted,
-                  fontSize = 12.sp,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                  TextButton(onClick = { onPick(g.id, true) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Jugar ya") }
-                  TextButton(onClick = { onPick(g.id, false) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("A la cola") }
-                }
-              }
-            }
-          }
+      out != null && out.results.isEmpty() -> item { Text("No hay sugerencias.", color = Palette.textMuted) }
+      out != null -> {
+        item(key = "best") { SuggestionRow(out.results.first(), best = true, onPick) }
+        items(out.results.drop(1), key = { it.id }) { SuggestionRow(it, best = false, onPick) }
+      }
+      data.errorMessage != null -> item { ErrorBox(data.errorMessage!!, onRetry = { data.reload() }) }
+      else -> item { Loading() }
+    }
+  }
+}
+
+@Composable
+private fun InfoCard(label: String, name: String, text: String?, warnings: List<String> = emptyList()) {
+  Column(
+    Modifier.fillMaxWidth()
+      .clip(RoundedCornerShape(16.dp))
+      .background(if (warnings.isEmpty()) Palette.surfaceHigh else Palette.warningBg)
+      .padding(14.dp),
+    verticalArrangement = Arrangement.spacedBy(3.dp),
+  ) {
+    Text(label, color = Palette.textMuted, fontSize = 12.sp)
+    Text(name, style = MaterialTheme.typography.titleSmall)
+    if (!text.isNullOrBlank()) Text(text, color = Palette.textMuted, fontSize = 12.5.sp, lineHeight = 17.sp)
+    warnings.forEach { Text(it, color = Palette.warning, fontSize = 12.sp) }
+  }
+}
+
+@Composable
+private fun SuggestionRow(g: GameCard, best: Boolean, onPick: (Int, Boolean) -> Unit) {
+  val app = LocalApp.current
+  val color = chipColor(g.subgenre?.label ?: g.name)
+  Row(
+    Modifier.fillMaxWidth()
+      .clip(RoundedCornerShape(18.dp))
+      .background(if (best) color.copy(alpha = 0.2f) else Color.Transparent)
+      .padding(if (best) 14.dp else 0.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Cover(
+      g.coverUrl,
+      g.name,
+      Modifier.width(if (best) 78.dp else 52.dp).height(if (best) 104.dp else 70.dp).clickable { app.openGame(g.id) },
+      corner = 10.dp,
+      showName = false,
+    )
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      g.headline?.let { Text(it, color = color, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp) }
+      Text(g.name, fontWeight = FontWeight.SemiBold, fontSize = if (best) 17.sp else 15.sp, lineHeight = if (best) 20.sp else 18.sp)
+      Text(
+        listOfNotNull(g.subgenre?.label, g.estimateHours?.let { fmtHours(it) }, if (g.source == "wishlist") "wishlist" else "Reserva").joinToString(" · "),
+        color = Palette.textMuted,
+        fontSize = 12.sp,
+      )
+      g.why.forEach { reason ->
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Icon(Icons.Outlined.Check, contentDescription = null, tint = color, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+          Text(reason.replaceFirstChar { it.uppercase() }, fontSize = 13.sp, lineHeight = 17.5.sp)
         }
-      data.errorMessage != null -> ErrorBox(data.errorMessage!!, onRetry = { data.reload() })
-      else -> Loading()
+      }
+      Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = { onPick(g.id, true) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Jugar ya") }
+        TextButton(onClick = { onPick(g.id, false) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("A la cola") }
+      }
     }
   }
 }

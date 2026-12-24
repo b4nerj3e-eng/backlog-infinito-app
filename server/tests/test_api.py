@@ -1058,3 +1058,109 @@ def test_notice_history(client, session):
         assert "Compra nueva en Steam: Balatro" in titles()
     finally:
         stores.set_fetcher(None)
+
+
+def test_suggestions_explain_themselves(client, session):
+    from datetime import date, timedelta
+
+    from sqlmodel import select
+
+    from app.models import Entry, Game, GameList, ListItem, Subgenre
+
+    _load(client)
+    reserva = session.exec(select(GameList).where(GameList.role == "reserva")).first()
+    souls = Subgenre(family="Soulslike")
+    session.add(souls)
+    session.flush()
+
+    def add(name, wishlist=False, **kw):
+        entry = {k: kw.pop(k) for k in ("priority", "rating", "status") if k in kw}
+        g = Game(name=name, **kw)
+        session.add(g)
+        session.flush()
+        session.add(Entry(game_id=g.id, wishlist=wishlist, in_collection=not wishlist, subgenre_id=souls.id, **entry))
+        if not wishlist and "rating" not in entry:
+            session.add(ListItem(list_id=reserva.id, game_id=g.id))
+        return g
+
+    low = {"price": 9.99, "low": 9.99, "cut": 60, "currency": "EUR", "shop": "Steam"}
+    add("Elden Ring", rating=9, status="terminado", developers=["FromSoftware"])
+    add("Sekiro", developers=["FromSoftware"], hltb_main=12, priority="Alta")
+    add("Lies of P", wishlist=True, deal=low, hltb_main=30)
+    add("Sin publicar", wishlist=True, release_date=date.today() + timedelta(days=90))
+    session.commit()
+
+    out = client.get("/api/lanes/C1/suggestions").json()
+    res = {r["name"]: " · ".join(r["why"]) for r in out["results"]}
+    assert out["results"][0]["name"] == "Sekiro" and "le pusiste prioridad alta" in res["Sekiro"]
+    assert "mínimo histórico (9,99 €)" in res["Lies of P"]
+    assert "Soulslike, que no tienes en ningún carril" in res["Lies of P"]
+    assert out["results"][0]["headline"] == "El que mejor te encaja"
+    titles = [r["headline"] for r in out["results"] if r["headline"]]
+    assert "Buen momento para comprarlo" in titles and len(titles) == len(set(titles))
+    assert "Sin publicar" not in res  # aún no se puede jugar
+    assert out["playing"] is True
+
+
+def test_finishing_says_what_enters_and_why(client):
+    _load(client)
+    client.put("/api/settings", json={"parallel_games": 1})
+    c1 = client.get("/api/lanes").json()["lanes"][0]["current"]
+    client.put(f"/api/lanes/active/{c1['id']}", json={"active": True})
+    planned = client.get("/api/lanes").json()["next_to_finish"]["next_up"]
+    assert planned["why"].startswith("Porque ")
+    out = client.post(f"/api/lanes/items/{c1['item_id']}/done", json={}).json()
+    assert out["entered"]["game_id"] == planned["game_id"] and out["entered"]["why"]
+
+
+def test_advisor_learns_from_ratings_and_abandoned_games():
+    from datetime import date
+
+    from app import advisor
+    from app.models import Entry, Game, Status
+
+    def rated(i, family, rating=None, status=Status.terminado, **kw):
+        return Game(id=i, name=f"Juego {i}", **kw), Entry(game_id=i, rating=rating, status=status), family
+
+    style = {"genres": ["Role-playing (RPG)", "Adventure"], "themes": ["Fantasy"]}
+    profile = advisor.profile_from(
+        [
+            rated(1, "JRPG", 10, similar=[{"igdb_id": 77}], developers=["Atlus"], **style),
+            rated(2, "JRPG", 9, **style),
+            rated(3, "Shooter", 3, genres=["Shooter"], themes=["War"]),
+            *[rated(i, "MMO", status=Status.abandonado) for i in (4, 5, 6)],
+        ]
+    )
+    ctx = advisor.Context(today=date(2026, 12, 24), hours_per_day=1, last=None, queued={}, profile=profile)
+
+    def score(family=None, **kw):
+        return advisor.score_candidate(Game(id=99, name="Nuevo", **kw), Entry(game_id=99), family, None, None, False, ctx)
+
+    assert "se parece a Juego 1, que puntuaste con 5 de 5" in score(igdb_id=77).reasons()
+    assert "es de Atlus, como Juego 1, que puntuaste con 5 de 5" in score(developers=["Atlus"]).reasons()
+    assert "es del estilo de Juego 1, que puntuaste con 5 de 5" in score(**style).reasons()
+    assert score(genres=["Shooter"], themes=["War"]).points < 0 < score(**style).points
+    assert score("MMO").points < score().points < score("JRPG").points
+
+
+def test_advisor_uses_goals_and_saga_order():
+    from datetime import date
+
+    from app import advisor
+    from app.models import Entry, Game, Status
+
+    assert advisor.saga("Hades II") == ("hades", 2) and advisor.saga("Ys IX: Monstrum Nox") == ("ys", 9)
+    assert advisor.saga("Persona 4 Golden") == ("persona", 4) and advisor.saga("Celeste") == ("celeste", 1)
+    rows = [
+        (Game(id=1, name="Hades"), Entry(game_id=1, status=Status.terminado), None),
+        (Game(id=2, name="Ys VIII: Lacrimosa"), Entry(game_id=2, in_collection=True), None),
+    ]
+    profile = advisor.profile_from(rows, goals={5: "diciembre"})
+    ctx = advisor.Context(today=date(2026, 12, 24), hours_per_day=1, last=None, queued={}, profile=profile)
+
+    def score(i, name):
+        return advisor.score_candidate(Game(id=i, name=name), Entry(game_id=i), None, None, None, False, ctx)
+
+    assert score(3, "Hades II").reasons() == ["continúa Hades, que ya terminaste"]
+    assert score(4, "Ys IX: Monstrum Nox").points < 0  # antes va el VIII, que está pendiente
+    assert score(5, "Celeste").reasons() == ["es uno de tus objetivos de diciembre"]

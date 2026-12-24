@@ -214,3 +214,56 @@ def test_recommended_lane_does_not_count_the_game_itself():
     s = _toy_schedule([("Acción", 50)], [("SRPG", 40)])
     assert lane_fits(s, "Acción", 50, game_id=1)[0].lane.code == "C1"
     assert lane_fits(s, None)[0].lane.code == "C2"
+
+
+def _finish_first(schedule, lane=0):
+    """Da por jugado el primer juego del carril y vuelve a calcular."""
+    from app.lanes import _simulate
+
+    item = schedule.lanes[lane].items[0].item
+    item.done, item.done_at = True, schedule.today
+    _simulate(schedule, set())
+    return next(sl.current for sl in schedule.lanes if sl.current and sl.current.start == schedule.today)
+
+
+def test_next_game_is_chosen_with_reasons_not_by_lane_order():
+    from app.advisor import because
+    from app.lanes import _simulate
+
+    # Todos esperan lo mismo: no gana C1 por orden, sino el que cambia de género y tiene más por delante
+    s = _toy_schedule([("SRPG", 30)], [("SRPG", 200)], [("JRPG", 30), ("JRPG", 90)], [("SRPG", 20), ("SRPG", 50)], parallel=1)
+    active = s.lanes[3].items[0].game.id
+    _simulate(s, {active})
+    nxt = s.lanes[2].current
+    assert nxt.start == s.lanes[3].current.end  # tras el de C4 entra C3
+    assert nxt.why[0] == "cambias de SRPG a JRPG"
+    assert because(nxt.why).startswith("Porque cambias de SRPG a JRPG")
+    # Al acabarlo de verdad, entra el mismo que se anunciaba
+    assert _finish_first(s, 3).game.id == nxt.game.id
+
+
+def test_next_game_explains_the_heaviest_lane_and_priority():
+    from types import SimpleNamespace as NS
+
+    from app.lanes import _simulate
+
+    s = _toy_schedule([("JRPG", 30)], [("WRPG", 40), ("WRPG", 60)], [("SRPG", 20)], parallel=1)
+    _simulate(s, {4})
+    assert s.lanes[1].current.why[1] == "de los carriles que esperan, C2 es al que más le queda (2 juegos, 100 h)"
+    s.lanes[0].items[0].entry = NS(priority="Alta", favourite=False, hours_played=0)
+    _simulate(s, {4})
+    assert s.lanes[0].current.start == s.lanes[2].current.end
+    assert "le pusiste prioridad alta" in s.lanes[0].current.why
+
+
+def test_free_slots_go_first_to_the_best_lane():
+    from app.lanes import _simulate
+
+    # Con dos huecos y un solo juego en marcha, al acabar entran dos: el primero es el que mejor encaja
+    s = _toy_schedule([("SRPG", 30)], [("JRPG", 90)], [("SRPG", 20)], parallel=2)
+    _simulate(s, {3})
+    assert s.lanes[1].current.turn < s.lanes[0].current.turn
+    # Con otro en marcha, el hueco se puede llenar hoy mismo
+    s = _toy_schedule([("Puzle", 30)], [("JRPG", 90)], [("SRPG", 20)], parallel=2)
+    _simulate(s, {3}, fill_today=True)
+    assert sum(sl.current.start == s.today for sl in s.lanes) == 2
