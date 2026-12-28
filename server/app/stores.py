@@ -4,16 +4,40 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Awaitable, Callable, Optional
+import time
+from datetime import date, datetime, timezone
+from typing import Awaitable, Callable, Optional, Union
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from sqlmodel import Session, select
 
 from .config import get_settings
-from .models import StoreGame, utcnow
+from .models import StoreGame, TrophySet, utcnow
 
 log = logging.getLogger(__name__)
 STEAM_OWNED = "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"
+STEAM_LAST_PLAYED = "https://api.steampowered.com/IPlayerService/ClientGetLastPlayedTimes/v1/"
+# Steam devuelve a veces fechas de 1970 (o casi) cuando no sabe cuándo jugaste
+_STORES_EPOCH = date(2003, 9, 1)
+
+
+
+def day_of(value: Union[int, float, str, None]) -> Optional[date]:
+    """Día en tu zona horaria de una fecha UTC de las tiendas (segundos o texto ISO). None si falta o no tiene sentido."""
+    if not value:
+        return None
+    try:
+        if isinstance(value, str):
+            when = datetime.fromisoformat(value.strip().replace(" ", "T"))
+            when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+        else:
+            when = datetime.fromtimestamp(value, timezone.utc)
+        day = when.astimezone(ZoneInfo(get_settings().timezone)).date()
+    except (ValueError, OverflowError, OSError, ZoneInfoNotFoundError):
+        return None
+    return day if day >= _STORES_EPOCH else None
+
 
 Fetcher = Callable[[], Awaitable[list[dict]]]
 _fetcher: Optional[Fetcher] = None
@@ -35,10 +59,29 @@ async def fetch_steam_owned() -> list[dict]:
         )
         resp.raise_for_status()
         games = (resp.json().get("response") or {}).get("games") or []
+        first = await _steam_first_played(http, s.steam_api_key)
     return [
-        {"store_id": str(g["appid"]), "name": g.get("name") or f"App {g['appid']}", "minutes": g.get("playtime_forever")}
+        {
+            "store_id": str(g["appid"]),
+            "name": g.get("name") or f"App {g['appid']}",
+            "minutes": g.get("playtime_forever"),
+            "first": day_of(first.get(g["appid"])),
+            "last": day_of(g.get("rtime_last_played")),
+        }
         for g in games
     ]
+
+
+async def _steam_first_played(http: httpx.AsyncClient, key: str) -> dict[int, int]:
+    """{appid: primera partida} de la cuenta de la clave. Función sin documentar: si falla, se sigue sin ella."""
+    try:
+        resp = await http.get(STEAM_LAST_PLAYED, params={"key": key, "min_last_played": 0})
+        resp.raise_for_status()
+        games = (resp.json().get("response") or {}).get("games") or []
+        return {g["appid"]: g["first_playtime"] for g in games if g.get("appid") and g.get("first_playtime")}
+    except Exception as exc:
+        log.info("Steam no da la primera partida: %r", type(exc).__name__)
+        return {}
 
 
 def set_fetcher(fetcher: Optional[Fetcher]) -> None:
@@ -54,6 +97,7 @@ PSN_BASIC = "MDk1MTUxNTktNzIzNy00MzcwLTliNDAtMzgwNmU2N2MwODkxOnVjUGprYTV0bnRCMkt
 PSN_REDIRECT = "com.scee.psxandroid.scecompcall://redirect"
 PSN_TITLES = "https://m.np.playstation.com/api/gamelist/v2/users/me/titles"
 _psn_fetcher: Optional[Fetcher] = None
+_psn_session: dict = {"npsso": None, "token": "", "until": 0.0}
 
 
 def psn_configured() -> bool:
@@ -77,31 +121,40 @@ def iso_minutes(duration: Optional[str]) -> Optional[int]:
     return d * 1440 + h * 60 + mi + round(sec / 60)
 
 
+async def psn_token(http: httpx.AsyncClient) -> str:
+    """Token de la API de PlayStation a partir del NPSSO; se reutiliza mientras no caduque (una hora)."""
+    npsso = get_settings().psn_npsso
+    if _psn_session["npsso"] == npsso and _psn_session["until"] > time.time() + 300:
+        return _psn_session["token"]
+    r = await http.get(
+        f"{PSN_AUTH}/authorize",
+        params={
+            "access_type": "offline",
+            "client_id": PSN_CLIENT_ID,
+            "redirect_uri": PSN_REDIRECT,
+            "response_type": "code",
+            "scope": "psn:mobile.v2.core psn:clientapp",
+        },
+        headers={"Cookie": f"npsso={npsso}"},
+    )
+    code = httpx.URL(r.headers.get("location", "")).params.get("code")
+    if not code:
+        raise RuntimeError("el NPSSO no vale o ha caducado; saca uno nuevo")
+    r = await http.post(
+        f"{PSN_AUTH}/token",
+        data={"code": code, "redirect_uri": PSN_REDIRECT, "grant_type": "authorization_code", "token_format": "jwt"},
+        headers={"Authorization": f"Basic {PSN_BASIC}"},
+    )
+    r.raise_for_status()
+    body = r.json()
+    _psn_session.update(npsso=npsso, token=body["access_token"], until=time.time() + float(body.get("expires_in") or 0))
+    return body["access_token"]
+
+
 async def fetch_psn_played() -> list[dict]:
     """[{"store_id": "PPSA01411_00", "name": "...", "minutes": 123}] de tus juegos de PS4/PS5 con tiempo."""
-    npsso = get_settings().psn_npsso
     async with httpx.AsyncClient(timeout=30, follow_redirects=False) as http:
-        r = await http.get(
-            f"{PSN_AUTH}/authorize",
-            params={
-                "access_type": "offline",
-                "client_id": PSN_CLIENT_ID,
-                "redirect_uri": PSN_REDIRECT,
-                "response_type": "code",
-                "scope": "psn:mobile.v2.core psn:clientapp",
-            },
-            headers={"Cookie": f"npsso={npsso}"},
-        )
-        code = httpx.URL(r.headers.get("location", "")).params.get("code")
-        if not code:
-            raise RuntimeError("el NPSSO no vale o ha caducado; saca uno nuevo")
-        r = await http.post(
-            f"{PSN_AUTH}/token",
-            data={"code": code, "redirect_uri": PSN_REDIRECT, "grant_type": "authorization_code", "token_format": "jwt"},
-            headers={"Authorization": f"Basic {PSN_BASIC}"},
-        )
-        r.raise_for_status()
-        token = r.json()["access_token"]
+        token = await psn_token(http)
         out: list[dict] = []
         offset = 0
         while True:
@@ -116,7 +169,17 @@ async def fetch_psn_played() -> list[dict]:
             for t in titles:
                 cat = (t.get("category") or "").lower()
                 plat = "PS5" if cat.startswith("ps5") else "PS4" if cat.startswith("ps4") else None
-                out.append({"store_id": t.get("titleId") or t.get("name"), "name": t.get("name") or "", "minutes": iso_minutes(t.get("playDuration")), "platform": plat})
+                out.append(
+                    {
+                        "store_id": t.get("titleId") or t.get("name"),
+                        "name": t.get("name") or "",
+                        "minutes": iso_minutes(t.get("playDuration")),
+                        "platform": plat,
+                        "first": day_of(t.get("firstPlayedDateTime")),
+                        "last": day_of(t.get("lastPlayedDateTime")),
+                        "plays": t.get("playCount"),
+                    }
+                )
             offset = body.get("nextOffset")
             if not titles or not offset:
                 break
@@ -163,6 +226,16 @@ def alerts(session: Session) -> list[dict]:
     return out
 
 
+def _set_dates(row: StoreGame, g: dict) -> None:
+    """Primera y última vez y número de partidas, si la tienda las da. No borra lo que ya se sabía."""
+    if g.get("first"):
+        row.first_played = g["first"]
+    if g.get("last"):
+        row.last_played = g["last"]
+    if g.get("plays") is not None:
+        row.play_count = int(g["plays"])
+
+
 async def sync_psn(session: Session) -> int:
     """Guarda las horas de PlayStation. No avisa de compras: solo sirve para las horas."""
     if _psn_fetcher is None and not psn_configured():
@@ -184,6 +257,7 @@ async def sync_psn(session: Session) -> int:
             row.platform = g["platform"]
         if g.get("minutes") is not None:
             row.playtime_minutes = int(g["minutes"])
+        _set_dates(row, g)
         rows[g["store_id"]] = row
         session.add(row)
     session.flush()
@@ -196,7 +270,9 @@ async def sync_all(session: Session) -> int:
     """Steam (compras nuevas + horas) y PlayStation (horas). Devuelve las compras nuevas de Steam."""
     new = await sync_steam(session)
     await sync_psn(session)
-    from . import app_settings
+    from . import app_settings, history
+
+    await history.sync_sets(session)
     from .models import utcnow
 
     app_settings.set_value(session, "stores_last_sync", utcnow().isoformat())
@@ -224,6 +300,7 @@ async def sync_steam(session: Session) -> int:
             new += 0 if first_time else 1
         if g.get("minutes") is not None:
             row.playtime_minutes = int(g["minutes"])
+        _set_dates(row, g)
         session.add(row)
     session.flush()
     apply_playtime(session)
@@ -392,6 +469,9 @@ def link(session: Session, sg: StoreGame, game_id: int) -> None:
     session.flush()
     _forget_deltas(session, {game_id})
     apply_playtime(session)
+    from . import history
+
+    history.link_sets(session)
 
 
 def unlink(session: Session, game_id: int) -> None:
@@ -401,6 +481,10 @@ def unlink(session: Session, game_id: int) -> None:
     before = store_playtime(session, game_id)
     for sg in session.exec(select(StoreGame).where(StoreGame.game_id == game_id)).all():
         mark_not_same(session, sg.id, game_id)
+        for ts in session.exec(select(TrophySet).where(TrophySet.game_id == game_id, TrophySet.store == sg.store)).all():
+            if ts.store_id in (sg.store_id, sg.trophy_set):
+                ts.game_id = None
+                session.add(ts)
         sg.game_id = None
         session.add(sg)
     entry = session.exec(select(Entry).where(Entry.game_id == game_id)).first()
@@ -447,6 +531,13 @@ def fill_platforms_from_stores(session: Session) -> int:
     return changed
 
 
+def _last_played(session: Session) -> dict[int, date]:
+    out: dict[int, date] = {}
+    for sg in session.exec(select(StoreGame).where(StoreGame.game_id != None, StoreGame.last_played != None)).all():  # noqa: E711
+        out[sg.game_id] = max(sg.last_played, out.get(sg.game_id, sg.last_played))
+    return out
+
+
 def apply_playtime(session: Session) -> int:
     """Pone en cada juego las horas de sus tiendas, salvo los que tienes en modo manual. Nunca baja las horas."""
     from .catalog import touch
@@ -458,7 +549,7 @@ def apply_playtime(session: Session) -> int:
     fill_platforms_from_stores(session)
     changed = 0
     by_game = _playtime_by_game(session)
-    record_store_deltas(session, {gid: m for gid, (_, m) in by_game.items()})
+    record_store_deltas(session, {gid: m for gid, (_, m) in by_game.items()}, played_on=_last_played(session))
     for game_id, (_, minutes) in by_game.items():
         entry = session.exec(select(Entry).where(Entry.game_id == game_id)).first()
         if entry is None or entry.playtime_source == "manual":

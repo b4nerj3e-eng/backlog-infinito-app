@@ -140,14 +140,24 @@ def touch(entry: Entry) -> None:
 def estimate_hours(game: Game, entry: Optional[Entry]) -> Optional[float]:
     """Horas totales previstas: las que has escrito tú, las de HowLongToBeat o, si no hay, las importadas."""
     own = own_estimate(game, entry)
-    return own if own is not None else game.hltb_main
+    return own if own is not None else hltb_hours(game, entry)
+
+
+def hltb_hours(game: Game, entry: Optional[Entry]) -> Optional[float]:
+    """La duración que has elegido para ese juego (historia por defecto); si falta, la inmediatamente más corta."""
+    goal = entry.duration_goal if entry else None
+    if goal == "complete":
+        return game.hltb_complete or game.hltb_extra or game.hltb_main
+    if goal == "extra":
+        return game.hltb_extra or game.hltb_main
+    return game.hltb_main
 
 
 def own_estimate(game: Game, entry: Optional[Entry]) -> Optional[float]:
     """La estimación propia, solo si es la que cuenta: escrita en la app, o importada sin dato de HLTB."""
     if entry is None or entry.estimate_hours is None:
         return None
-    return entry.estimate_hours if entry.estimate_manual or not game.hltb_main else None
+    return entry.estimate_hours if entry.estimate_manual or not hltb_hours(game, entry) else None
 
 
 DURATION_GAPS = {

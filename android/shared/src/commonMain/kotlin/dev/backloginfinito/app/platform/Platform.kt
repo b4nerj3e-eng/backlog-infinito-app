@@ -20,6 +20,9 @@ expect fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient
 /** true en la versión web (navegador). */
 expect val isWeb: Boolean
 
+/** Número y nombre de la versión instalada (25, "0.1.25"). En la web null: la dice el servidor, que es quien la sirve. */
+expect val installedVersion: Pair<Int, String>?
+
 /** Hoy en la hora del aparato: "2026-12-16". */
 expect fun localToday(): String
 

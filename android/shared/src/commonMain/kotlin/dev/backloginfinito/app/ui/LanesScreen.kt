@@ -114,6 +114,7 @@ fun LanesScreen() {
       }
       when {
         lanes != null -> {
+          item(key = "update") { UpdateBanner() }
           alerts.value.orEmpty().forEach { a -> item(key = "alert-${a.key}") { AlertBanner(a) } }
           val playing = if (layout == "cards" || layout == "compact") playingLanes(lanes) else emptyList()
           if (playing.isNotEmpty()) {

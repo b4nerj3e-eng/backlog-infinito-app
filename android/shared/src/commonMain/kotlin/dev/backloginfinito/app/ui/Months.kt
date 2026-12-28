@@ -51,7 +51,7 @@ fun MonthCard() {
   var last by remember { mutableStateOf<MonthDetail?>(null) }
   data.value?.let { last = it }
   val d = last ?: return
-  if (month == current && d.prev == null && d.games.isEmpty() && d.finished.isEmpty()) return
+  if (month == current && d.prev == null && d.games.isEmpty() && d.finished.isEmpty() && d.trophies.isEmpty()) return
   StatCard("Mes a mes", null) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       val back = d.prev
@@ -89,6 +89,12 @@ fun MonthCard() {
     if (others.isNotEmpty()) {
       Text(if (d.finished.isEmpty()) "Jugados" else "También jugados", color = Palette.textMuted, fontSize = 13.sp)
       others.forEach { g -> MonthRow(g, fmtHours(g.hoursPlayed)) }
+    }
+    // Meses antiguos sin sesiones: los trofeos dicen a qué jugabas
+    val trophies = d.trophies.filter { t -> d.games.none { it.id == t.game.id } && d.finished.none { it.id == t.game.id } }
+    if (trophies.isNotEmpty()) {
+      Text("Con trofeos o logros ese mes", color = Palette.textMuted, fontSize = 13.sp)
+      trophies.forEach { t -> MonthRow(t.game, "${t.earned}") }
     }
     if (d.yearOnly > 0) {
       Text(

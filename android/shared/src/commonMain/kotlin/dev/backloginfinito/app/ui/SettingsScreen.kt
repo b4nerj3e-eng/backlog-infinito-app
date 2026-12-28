@@ -403,6 +403,8 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
       }
     }
 
+    Card("Versión") { VersionInfo() }
+
     Card("Servidor") {
       Text(app.prefs.serverUrl, color = Palette.textMuted, fontSize = 12.5.sp)
       OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) { Text("Cambiar servidor o token") }

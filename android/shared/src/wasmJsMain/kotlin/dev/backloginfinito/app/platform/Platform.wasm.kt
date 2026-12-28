@@ -33,6 +33,8 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient =
 
 actual val isWeb: Boolean = true
 
+actual val installedVersion: Pair<Int, String>? = null
+
 private fun jsLocalToday(): String =
   js("(function(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')})()")
 

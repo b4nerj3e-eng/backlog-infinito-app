@@ -54,6 +54,8 @@ jobs:
         run: |
           ./gradlew --no-daemon :shared:wasmJsBrowserDistribution
           cd shared/build/dist/wasmJs/productionExecutable
+          # Para el aviso de versión nueva: el servidor dice con esto qué web tiene instalada
+          echo "${{ github.run_number }}" > version.txt
           zip -qr "$RUNNER_TEMP/backlog-infinito-web.zip" .
 
       - name: Actualizar la Release "ultima" (APK y web)
@@ -73,12 +75,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v0.1.${{ github.run_number }}
+          MENSAJE: ${{ github.event.head_commit.message }}
         run: |
           apk="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
           cp "$apk" "$RUNNER_TEMP/backlog-infinito-$TAG.apk"
+          # Primera línea del commit, sin «(#12)» ni «[compilar]»: es lo que enseña la app en el aviso
+          notas="$(printf '%s' "$MENSAJE" | head -n 1 | sed -E 's/ *\(#[0-9]+\)//g; s/ *\[compilar\]//g')"
           gh release create "$TAG" "$RUNNER_TEMP/backlog-infinito-$TAG.apk" \
             --target "$GITHUB_SHA" --title "Backlog Infinito $TAG" \
-            --notes "APK compilada desde main ($GITHUB_SHA)." --latest
+            --notes "$notas" --latest
 
       - name: Borrar la clave de firma
         if: always()

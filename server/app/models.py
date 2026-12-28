@@ -107,6 +107,10 @@ class Entry(SQLModel, table=True):
     # Estimación en horas. Escrita en la app (estimate_manual) manda; la importada solo cubre lo que HLTB no tiene.
     estimate_hours: Optional[float] = None
     estimate_manual: Optional[bool] = None
+    # Qué duración de HowLongToBeat cuenta: None = historia | "extra" (historia + extras) | "complete" (todo)
+    duration_goal: Optional[str] = None
+    # Empezado: puesto a mano; si no, sale de las tiendas, los logros o las sesiones (history.py)
+    started_on: Optional[date] = None
     completion_date: Optional[date] = None
     # Tu nota en medias estrellas: 1..10 (10 = cinco estrellas) y un comentario opcional.
     rating: Optional[int] = None
@@ -203,6 +207,40 @@ class StoreGame(SQLModel, table=True):
     # Horas jugadas según la tienda y juego de la colección al que corresponde.
     playtime_minutes: Optional[int] = None
     game_id: Optional[int] = Field(default=None, index=True)
+    # Primer y último día que jugaste y cuántas veces lo abriste, según la tienda (Steam no da las veces)
+    first_played: Optional[date] = None
+    last_played: Optional[date] = None
+    play_count: Optional[int] = None
+    # Lista de trofeos de PlayStation de este juego (NPWR...); vacío = ya preguntado y no tiene
+    trophy_set: Optional[str] = None
+
+
+class TrophySet(SQLModel, table=True):
+    """Trofeos o logros de un juego en un sitio: PlayStation, Steam, RetroAchievements o FF14."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    store: str = Field(index=True)  # psn | steam | retro | ff14
+    store_id: str = Field(index=True)  # NPWR..., appid, id de RetroAchievements o personaje
+    service: Optional[str] = None  # PSN: «trophy» (PS3, PS4, Vita) o «trophy2» (PS5), hace falta al pedir la lista
+    name: str
+    platform: Optional[str] = None
+    game_id: Optional[int] = Field(default=None, index=True)
+    earned: int = 0
+    total: Optional[int] = None  # None = no se sabe cuántos hay (FF14); 0 = no tiene logros
+    # Solo PlayStation: {"platinum": [0, 1], "gold": [2, 3]...} = conseguidos y totales
+    counts: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    # RetroAchievements: beaten-softcore | beaten-hardcore | completed | mastered, y desde cuándo
+    award: Optional[str] = None
+    award_on: Optional[date] = None
+    first_on: Optional[date] = None
+    last_on: Optional[date] = None
+    # {"2024-05-03": 2}: cuántos cada día
+    days: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    # [{"name", "detail", "icon", "type", "hidden", "dlc", "rarity", "day"}]; sin "day" = no conseguido
+    items: list[dict] = Field(default_factory=list, sa_column=Column(JSON))
+    # Cambia cuando hay algo nuevo; la lista se vuelve a pedir si no coincide con la última pedida
+    signature: Optional[str] = None
+    fetched: Optional[str] = None
 
 
 class Notice(SQLModel, table=True):
