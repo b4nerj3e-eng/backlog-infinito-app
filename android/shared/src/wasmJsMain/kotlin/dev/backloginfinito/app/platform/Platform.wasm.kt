@@ -32,6 +32,11 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient =
 
 actual val isWeb: Boolean = true
 
+private fun jsLocalToday(): String =
+  js("(function(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')})()")
+
+actual fun localToday(): String = jsLocalToday()
+
 /** La web la sirve el propio servidor en .../web/, así que el servidor es lo de antes. */
 actual fun suggestedServerUrl(): String {
   val href = window.location.href.substringBefore("?").substringBefore("#")

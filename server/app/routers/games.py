@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from ..catalog import estimate_hours, find_game, get_or_create_entry, get_or_create_game, hidden_game_ids, remaining_hours, touch
+from ..catalog import duration_gaps, estimate_hours, find_game, get_or_create_entry, get_or_create_game, hidden_game_ids, remaining_hours, touch
 from ..db import get_session
 from ..metadata.jobs import enrich_in_background, get_service
 from ..models import Copy, Entry, Game, GameList, Lane, LaneItem, ListItem, Status, Subgenre
@@ -76,7 +76,7 @@ def _sort_key(sort: str):
             return (0 if d else 1, d or date.max)
         if sort == "added":
             return (0, str(card["added_at"] or ""))
-        value = card["remaining_hours"] if sort == "remaining" else (card["hltb_main"] or card["estimate_hours"])
+        value = card["remaining_hours"] if sort == "remaining" else card["estimate_hours"]
         return (0 if value is not None else 1, value if value is not None else 0)
 
     return key
@@ -124,6 +124,7 @@ def list_games(
     month: Optional[str] = None,  # "2026-05": terminados ese mes
     played_on: Optional[str] = None,
     platform_mismatch: bool = False,  # solo los que tienen una plataforma en la que IGDB dice que no salió  # «Dónde juegas»: dónde lo juegas (o lo tienes, si no dice otra)
+    duration: Optional[Literal["none", "imported", "igdb"]] = None,  # por jugar y sin duración de HowLongToBeat
     hide_done: bool = False,
     q: Optional[str] = None,
     include_dlc: bool = False,
@@ -139,6 +140,10 @@ def list_games(
             game = session.get(Game, li.game_id)
             entry = session.exec(select(Entry).where(Entry.game_id == game.id)).first()
             pairs.append((game, entry))
+    elif duration:
+        gaps = duration_gaps(session)
+        entries = session.exec(select(Entry)).all()
+        pairs = [(session.get(Game, e.game_id), e) for e in entries if gaps.get(e.game_id) == duration]
     else:
         pairs = []
         hidden = set() if include_dlc else hidden_game_ids(session)
@@ -399,6 +404,7 @@ async def add_game(body: AddGame, background: BackgroundTasks, session: Session 
         entry.tags = body.tags
     if body.estimate_hours is not None:
         entry.estimate_hours = body.estimate_hours
+        entry.estimate_manual = True
     if body.platform or body.play_platform:
         from ..platforms import normalize_copy
 
@@ -493,8 +499,11 @@ def patch_entry(game_id: int, body: EntryPatch, session: Session = Depends(get_s
         entry.hours_played = round((entry.hours_played or 0) + body.add_hours, 2)
     if body.clear_subgenre:
         entry.subgenre_id = None
+    if "estimate_hours" in data:
+        entry.estimate_manual = body.estimate_hours is not None
     if body.clear_estimate:
         entry.estimate_hours = None
+        entry.estimate_manual = None
     if body.clear_rating:
         entry.rating = None
     if body.playtime_source:

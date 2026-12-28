@@ -49,7 +49,7 @@ fun FilteredGamesScreen(filter: GameFilter, onBack: () -> Unit) {
     if (selection.active) SelectionBar(selection, cards) { bulkOpen = true }
     Row(verticalAlignment = Alignment.CenterVertically) {
       RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Atrás", onBack, Modifier.padding(start = 20.dp, top = 4.dp))
-      ScreenTitle(filter.title, subtitle = data.value?.let { "${it.count} juegos" + if (it.hours > 0) " · ${fmtHours(it.hours)}" else "" }, inset = 14.dp)
+      ScreenTitle(filter.title, subtitle = data.value?.let { (if (it.count == 1) "1 juego" else "${it.count} juegos") + if (it.hours > 0) " · ${fmtHours(it.hours)}" else "" }, inset = 14.dp)
     }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
       sorts.forEach { (k, l) -> SoftChip(selected = sort == k, onClick = { sort = k }, label = { Text(l) }) }

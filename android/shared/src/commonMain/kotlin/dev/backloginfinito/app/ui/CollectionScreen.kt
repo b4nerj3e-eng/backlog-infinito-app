@@ -450,7 +450,7 @@ fun GameTile(card: GameCard, deal: Deal? = null, selected: Boolean = false, plac
       place?.let { Text(it, color = Palette.pick, fontSize = 12.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium) }
       Text(
         listOfNotNull(
-            (card.hltbMain ?: card.estimateHours)?.let { fmtHours(it) },
+            card.estimateHours?.let { fmtHours(it) },
             card.platform,
             card.tags.firstOrNull { it in setOf("Pausa", "PSPlus", "SteamDeck") },
           )
@@ -499,7 +499,7 @@ private fun LayoutPicker(value: String, onPick: (String) -> Unit) {
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun GameRow(card: GameCard, compact: Boolean, deal: Deal? = null, selected: Boolean = false, place: String? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-  val hours = card.hltbMain ?: card.estimateHours
+  val hours = card.estimateHours
   Row(
     Modifier.fillMaxWidth()
       .clip(RoundedCornerShape(12.dp))

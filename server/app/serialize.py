@@ -6,7 +6,7 @@ from typing import Optional
 from sqlmodel import Session, select
 
 from .advisor import because
-from .catalog import estimate_hours, remaining_hours
+from .catalog import estimate_hours, own_estimate, remaining_hours
 from .deals import deal_out
 from .stores import store_playtime
 from .lanes import Schedule, ScheduledItem, find_clashes
@@ -115,7 +115,8 @@ def game_detail(session: Session, game: Game) -> dict:
             if entry is None
             else {
                 "hours_played": entry.hours_played,
-                "estimate_hours": entry.estimate_hours,
+                "estimate_hours": own_estimate(game, entry),
+                "estimate_manual": bool(entry.estimate_manual),
                 "favourite": entry.favourite,
                 "preorder": entry.preorder,
                 "completion_date": entry.completion_date,

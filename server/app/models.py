@@ -104,8 +104,9 @@ class Entry(SQLModel, table=True):
     tags: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     priority: Optional[str] = None  # Alta, Media, Baja
     hours_played: float = 0.0
-    # Estimación propia en horas; si falta se usa HLTB historia.
+    # Estimación en horas. Escrita en la app (estimate_manual) manda; la importada solo cubre lo que HLTB no tiene.
     estimate_hours: Optional[float] = None
+    estimate_manual: Optional[bool] = None
     completion_date: Optional[date] = None
     # Tu nota en medias estrellas: 1..10 (10 = cinco estrellas) y un comentario opcional.
     rating: Optional[int] = None

@@ -99,15 +99,7 @@ fun FinishDialog(
             SoftChip(selected = status == key, onClick = { status = key }, label = { Text(label) })
           }
         }
-        OutlinedTextField(
-          value = finishedOn,
-          onValueChange = { finishedOn = it },
-          label = { Text(if (status == "abandonado") "Fecha" else "Terminado el") },
-          supportingText = { Text("Año, año-mes o fecha: 2024, 2024-05 o 2024-05-12") },
-          isError = normalizeFinishDate(finishedOn) == null,
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
+        DateField(finishedOn, { finishedOn = it }, if (status == "abandonado") "Fecha" else "Terminado el", Modifier.fillMaxWidth(), partial = true)
         OutlinedTextField(
           value = hoursText,
           onValueChange = { hoursText = it },

@@ -40,6 +40,8 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient =
 
 actual val isWeb: Boolean = false
 
+actual fun localToday(): String = java.time.LocalDate.now().toString()
+
 actual fun suggestedServerUrl(): String = "https://"
 
 @Composable
