@@ -2,6 +2,7 @@ package dev.backloginfinito.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -75,11 +76,19 @@ fun MonthCard() {
     )
     if (d.finished.isNotEmpty()) {
       Text("Terminados", color = Palette.textMuted, fontSize = 13.sp)
-      d.finished.forEach { g -> MonthRow(g, fmtDayMonth(g.completionDate) + (g.myRating?.let { " · $it/10" } ?: "")) }
+      d.finished.forEach { g ->
+        MonthRow(
+          g,
+          d.games.firstOrNull { it.id == g.id }?.let { fmtHours(it.hoursPlayed) },
+          fmtDayMonth(g.completionDate) + (g.myRating?.let { " · $it/10" } ?: ""),
+        )
+      }
     }
-    if (d.games.isNotEmpty()) {
-      Text("Jugados", color = Palette.textMuted, fontSize = 13.sp)
-      d.games.forEach { g -> MonthRow(g, fmtHours(g.hoursPlayed)) }
+    // Cada juego sale una sola vez: los terminados ya llevan arriba sus horas del mes
+    val others = d.games.filter { g -> d.finished.none { it.id == g.id } }
+    if (others.isNotEmpty()) {
+      Text(if (d.finished.isEmpty()) "Jugados" else "También jugados", color = Palette.textMuted, fontSize = 13.sp)
+      others.forEach { g -> MonthRow(g, fmtHours(g.hoursPlayed)) }
     }
     if (d.yearOnly > 0) {
       Text(
@@ -105,7 +114,7 @@ fun MonthCard() {
 }
 
 @Composable
-private fun MonthRow(game: GameCard, trailing: String) {
+private fun MonthRow(game: GameCard, trailing: String?, detail: String? = null) {
   val app = LocalApp.current
   Row(
     Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { app.openGame(game.id) }.padding(vertical = 3.dp),
@@ -113,7 +122,10 @@ private fun MonthRow(game: GameCard, trailing: String) {
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Cover(game.coverUrl, game.name, Modifier.width(30.dp).height(40.dp), corner = 5.dp, showName = false)
-    Text(game.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-    Text(trailing, color = Palette.textMuted, fontSize = 13.sp, maxLines = 1, softWrap = false)
+    Column(Modifier.weight(1f)) {
+      Text(game.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      if (detail != null) Text(detail, color = Palette.textMuted, fontSize = 12.5.sp, maxLines = 1)
+    }
+    if (trailing != null) Text(trailing, color = Palette.textMuted, fontSize = 13.sp, maxLines = 1, softWrap = false)
   }
 }

@@ -1302,3 +1302,26 @@ def test_each_week_says_what_was_played(client):
     weeks = client.get("/api/sessions/summary", params={"today": "2026-12-28"}).json()["weeks"]
     by_start = {w["start"]: [(g["name"], g["hours"]) for g in w["games"]] for w in weeks}
     assert by_start["2026-12-14"] == [("B", 2), ("A", 1)] and by_start["2026-12-21"] == [("A", 0.5)] and by_start["2026-12-28"] == []
+
+
+def test_web_files_are_revalidated(tmp_path):
+    """Con F5 tiene que llegar la web nueva: el navegador pregunta siempre, salvo por los .wasm con huella."""
+    from fastapi.testclient import TestClient
+
+    from app import web
+
+    for name in ("index.html", "backlog.js", "abc123.wasm"):
+        (tmp_path / name).write_text("x")
+    files = web._WebFiles(directory=tmp_path, html=True)
+    original, web.web_dir = web.web_dir, lambda: tmp_path
+    try:
+        c = TestClient(files)
+        for path in ("/", "/backlog.js"):
+            r = c.get(path)
+            assert r.headers["cache-control"] == "no-cache"
+            again = c.get(path, headers={"If-None-Match": r.headers["etag"]})
+            assert again.status_code == 304
+            assert again.headers["cache-control"] == "no-cache"
+        assert "immutable" in c.get("/abc123.wasm").headers["cache-control"]
+    finally:
+        web.web_dir = original
