@@ -7,12 +7,13 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
+from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from .. import backup, deals, notices, stores
 from ..db import get_session
-from ..models import Copy, StoreGame
-from ..serialize import game_card
+from ..models import Copy, Game, StoreGame
+from ..serialize import game_card, game_detail
 from ..stats import build_stats
 
 router = APIRouter(prefix="/api", tags=["extras"])
@@ -168,6 +169,62 @@ def handle_store_game(store_game_id: int, session: Session = Depends(get_session
     session.add(g)
     session.commit()
     return new_store_games(session)
+
+
+def _playtime_out(g: StoreGame) -> dict:
+    return {"id": g.id, "store": g.store, "name": g.name, "platform": g.platform, "hours": round((g.playtime_minutes or 0) / 60, 1)}
+
+
+@router.get("/stores/proposals")
+def store_proposals(session: Session = Depends(get_session)):
+    """Juegos de tu colección sin horas que podrían ser uno de Steam o PlayStation, para que lo confirmes."""
+    return [{"game": game_card(session, g, e), "store": _playtime_out(sg)} for g, e, sg in stores.proposals(session)]
+
+
+@router.get("/games/{game_id}/store-options")
+def store_options(game_id: int, session: Session = Depends(get_session)):
+    """Los juegos de tus tiendas con horas y sin enlazar, primero los que más se parecen a este."""
+    return [_playtime_out(sg) for sg in stores.options_for(session, _game_or_404(session, game_id).name)]
+
+
+class StoreLink(BaseModel):
+    game_id: int
+
+
+def _game_or_404(session: Session, game_id: int) -> Game:
+    game = session.get(Game, game_id)
+    if not game:
+        raise HTTPException(404, "No existe ese juego.")
+    return game
+
+
+def _store_game_or_404(session: Session, store_game_id: int) -> StoreGame:
+    g = session.get(StoreGame, store_game_id)
+    if not g:
+        raise HTTPException(404, "No existe.")
+    return g
+
+
+@router.put("/stores/{store_game_id}/link")
+def link_store_game(store_game_id: int, body: StoreLink, session: Session = Depends(get_session)):
+    game = _game_or_404(session, body.game_id)
+    stores.link(session, _store_game_or_404(session, store_game_id), game.id)
+    session.commit()
+    return game_detail(session, game)
+
+
+@router.post("/stores/{store_game_id}/not-same", status_code=204)
+def not_same_store_game(store_game_id: int, body: StoreLink, session: Session = Depends(get_session)):
+    stores.mark_not_same(session, _store_game_or_404(session, store_game_id).id, body.game_id)
+    session.commit()
+
+
+@router.delete("/games/{game_id}/store-link")
+def unlink_store_game(game_id: int, session: Session = Depends(get_session)):
+    game = _game_or_404(session, game_id)
+    stores.unlink(session, game_id)
+    session.commit()
+    return game_detail(session, game)
 
 
 @router.get("/backdrop")

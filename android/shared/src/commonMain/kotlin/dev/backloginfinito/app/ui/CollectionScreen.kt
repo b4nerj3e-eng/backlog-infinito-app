@@ -530,7 +530,7 @@ fun GameRow(card: GameCard, compact: Boolean, deal: Deal? = null, selected: Bool
         Text(
           listOfNotNull(
               card.status?.let { statusLabel(it) },
-              card.remainingHours?.let { "quedan ${fmtHours(it)}" },
+              card.remainingHours?.takeIf { card.status !in listOf("terminado", "completado", "abandonado") }?.let { "quedan ${fmtHours(it)}" },
             )
             .joinToString(" · "),
           color = Color(0xFFB4BAC6),

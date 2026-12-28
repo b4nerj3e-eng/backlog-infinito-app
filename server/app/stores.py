@@ -1,6 +1,7 @@
 """Tiendas: compras nuevas en Steam (avisa para que decidas si añadirlas) y horas jugadas de Steam y PlayStation."""
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import Awaitable, Callable, Optional
@@ -243,15 +244,171 @@ def pending(session: Session) -> list[StoreGame]:
     )
 
 
-def link_store_games(session: Session) -> None:
-    """Enlaza cada juego de la tienda con el de tu colección que se llama igual."""
-    from .catalog import find_game
+def _not_same(session: Session) -> set[str]:
+    """Parejas "tienda:juego" que has dicho que no son el mismo."""
+    from . import app_settings
 
-    for sg in session.exec(select(StoreGame).where(StoreGame.game_id == None)).all():  # noqa: E711
-        game = find_game(session, name=sg.name)
-        if game:
-            sg.game_id = game.id
-            session.add(sg)
+    raw = app_settings.get_value(session, "stores_not_same")
+    return set(json.loads(raw)) if raw else set()
+
+
+def mark_not_same(session: Session, store_game_id: int, game_id: int) -> None:
+    from . import app_settings
+
+    app_settings.set_value(session, "stores_not_same", json.dumps(sorted(_not_same(session) | {f"{store_game_id}:{game_id}"})))
+
+
+def _same_platform(sg: StoreGame, platforms: set[str]) -> bool:
+    """Si ya dijiste dónde lo tienes, un nombre solo parecido vale únicamente en esa familia de plataformas."""
+    if not platforms:
+        return True
+    family = ("pc", "steam") if sg.store == "steam" else ("ps4", "ps5", "playstation 4", "playstation 5")
+    return any(p.startswith(family) or p == "windows pc" and sg.store == "steam" for p in platforms)
+
+
+def _platforms(session: Session) -> dict[int, set[str]]:
+    from .models import Copy, Entry
+
+    out: dict[int, set[str]] = {}
+    for copy, entry in session.exec(select(Copy, Entry).where(Copy.entry_id == Entry.id)).all():
+        out.setdefault(entry.game_id, set()).update(p.lower() for p in (copy.platform, copy.play_platform) if p)
+    return out
+
+
+def _forget_deltas(session: Session, game_ids: set[int]) -> None:
+    """Enlazar suma de golpe horas antiguas: sin esto se propondrían como sesión de hoy."""
+    from . import app_settings
+
+    raw = app_settings.get_value(session, "playtime_snapshot")
+    if raw and game_ids:
+        snap = {k: v for k, v in json.loads(raw).items() if int(k) not in game_ids}
+        app_settings.set_value(session, "playtime_snapshot", json.dumps(snap))
+
+
+def link_store_games(session: Session) -> None:
+    """Enlaza cada juego de la tienda con el de tu colección que se llama igual.
+
+    Si no hay ninguno, vale el que solo cambia en la edición, el posesivo o los símbolos, siempre que sea uno solo.
+    """
+    from .catalog import loose_name, normalize_name
+    from .models import Entry, Game
+
+    loose_rows = session.exec(select(StoreGame).where(StoreGame.game_id == None)).all()  # noqa: E711
+    if not loose_rows:
+        return
+    exact: dict[str, int] = {}
+    loose: dict[str, set[int]] = {}
+    owned = set(session.exec(select(Entry.game_id).where(Entry.in_collection == True)).all())  # noqa: E712
+    for game in session.exec(select(Game).order_by(Game.id)).all():
+        exact.setdefault(normalize_name(game.name), game.id)
+        if game.id in owned:
+            loose.setdefault(loose_name(game.name), set()).add(game.id)
+    platforms = _platforms(session)
+    refused = _not_same(session)
+    linked = set()
+    for sg in loose_rows:
+        gid = exact.get(normalize_name(sg.name)) if normalize_name(sg.name) else None
+        if gid is None:
+            similar = loose.get(loose_name(sg.name), set()) if loose_name(sg.name) else set()
+            gid = next(iter(similar)) if len(similar) == 1 else None
+            if gid is not None and not _same_platform(sg, platforms.get(gid, set())):
+                gid = None
+        if gid is None or f"{sg.id}:{gid}" in refused:
+            continue
+        sg.game_id = gid
+        session.add(sg)
+        linked.add(gid)
+    session.flush()
+    _forget_deltas(session, linked)
+
+
+# Palabras que no ayudan a saber si dos nombres son el mismo juego
+_FILLER = {"the", "of", "and", "a", "an", "de", "la", "el", "los", "las", "y", "edition", "remastered", "remaster", "remake", "hd"}
+
+
+def _likeness(a: str, b: str) -> float:
+    """Parecido entre dos nombres (0..1) por las palabras que comparten."""
+    x, y = set(a.split()) - _FILLER, set(b.split()) - _FILLER
+    return len(x & y) / len(x | y) if x and y else 0.0
+
+
+def _unlinked(session: Session) -> list[StoreGame]:
+    return list(
+        session.exec(select(StoreGame).where(StoreGame.game_id == None, StoreGame.playtime_minutes > 0)).all()  # noqa: E711
+    )
+
+
+def proposals(session: Session) -> list[tuple]:
+    """Juegos de tu colección sin horas y el de Steam o PlayStation que podría ser: [(Game, Entry, StoreGame)]."""
+    from .catalog import hidden_game_ids, loose_name
+    from .models import Entry, Game, Status
+
+    free = [(sg, loose_name(sg.name)) for sg in _unlinked(session)]
+    if not free:
+        return []
+    refused = _not_same(session)
+    skip = hidden_game_ids(session) | {
+        gid for gid in session.exec(select(StoreGame.game_id).where(StoreGame.game_id != None)).all()  # noqa: E711
+    }
+    out = []
+    rows = session.exec(select(Game, Entry).where(Entry.game_id == Game.id, Entry.in_collection == True)).all()  # noqa: E712
+    for game, entry in rows:
+        if game.id in skip or entry.hours_played:
+            continue
+        key = loose_name(game.name)
+        best = max(
+            ((_likeness(key, name), sg.playtime_minutes, sg) for sg, name in free if f"{sg.id}:{game.id}" not in refused),
+            key=lambda t: t[:2],
+            default=None,
+        )
+        if best and best[0] >= 0.6:
+            out.append((game, entry, best[2]))
+    done = (Status.terminado, Status.completado)
+    out.sort(key=lambda t: (t[1].status not in done, t[0].name.lower()))
+    return out
+
+
+def options_for(session: Session, name: str) -> list[StoreGame]:
+    """Los de las tiendas con horas y sin enlazar, primero los que más se parecen."""
+    from .catalog import loose_name
+
+    key = loose_name(name)
+    return sorted(_unlinked(session), key=lambda sg: (-_likeness(key, loose_name(sg.name)), sg.name.lower()))
+
+
+def link(session: Session, sg: StoreGame, game_id: int) -> None:
+    """Lo has elegido tú: ese juego de la tienda es este, y sus horas valen."""
+    from . import app_settings
+    from .catalog import get_or_create_entry
+    from .models import Game
+
+    pair = f"{sg.id}:{game_id}"
+    app_settings.set_value(session, "stores_not_same", json.dumps(sorted(_not_same(session) - {pair})))
+    sg.game_id = game_id
+    session.add(sg)
+    entry = get_or_create_entry(session, session.get(Game, game_id))
+    entry.playtime_source = None
+    session.add(entry)
+    session.flush()
+    _forget_deltas(session, {game_id})
+    apply_playtime(session)
+
+
+def unlink(session: Session, game_id: int) -> None:
+    """Quita el enlace con las tiendas y, si las horas venían de ahí, también las horas."""
+    from .models import Entry
+
+    before = store_playtime(session, game_id)
+    for sg in session.exec(select(StoreGame).where(StoreGame.game_id == game_id)).all():
+        mark_not_same(session, sg.id, game_id)
+        sg.game_id = None
+        session.add(sg)
+    entry = session.exec(select(Entry).where(Entry.game_id == game_id)).first()
+    if before and entry and entry.playtime_source != "manual" and abs((entry.hours_played or 0) - before["hours"]) < 0.06:
+        entry.hours_played = 0
+        session.add(entry)
+    session.flush()
+    _forget_deltas(session, {game_id})
 
 
 def _playtime_by_game(session: Session) -> dict[int, tuple[list[str], int]]:

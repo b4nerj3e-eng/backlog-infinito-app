@@ -63,6 +63,13 @@ import dev.backloginfinito.app.data.Prefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+@kotlinx.serialization.Serializable
+private data class PlaceItem(val game: Int? = null, val filter: dev.backloginfinito.app.data.GameFilter? = null)
+
+@kotlinx.serialization.Serializable private data class Place(val tab: Int = 0, val open: List<PlaceItem> = emptyList())
+
+private val placeJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
 /** Lo que comparten todas las pantallas. */
 class AppState(
   val api: Api,
@@ -112,6 +119,8 @@ class AppState(
     load("stats") { api.stats() }
     load("releases") { api.wishlistReleases(30) }
     load("sessions-summary") { api.sessionsSummary() }
+    dev.backloginfinito.app.platform.localToday().take(7).let { m -> load("month", m) { api.month(m) } }
+    load("store-proposals") { api.storeProposals() }
     load("years") { api.years() }
     @Suppress("UNCHECKED_CAST")
     (cache[listOf("years")] as List<dev.backloginfinito.app.data.YearSummary>?)
@@ -131,6 +140,19 @@ class AppState(
     nextFilter--
     filters[nextFilter] = filter
     stack.add(nextFilter)
+  }
+
+  /** Guarda la pestaña y lo que hay abierto encima (solo en la web). */
+  fun savePlace() {
+    val open = stack.map { id -> if (id < 0) PlaceItem(filter = filters[id]) else PlaceItem(game = id) }
+    dev.backloginfinito.app.platform.savedPlace = placeJson.encodeToString(Place.serializer(), Place(tab, open))
+  }
+
+  fun restorePlace() {
+    val saved = dev.backloginfinito.app.platform.savedPlace ?: return
+    val place = runCatching { placeJson.decodeFromString(Place.serializer(), saved) }.getOrNull() ?: return
+    tab = place.tab.coerceIn(0, SETTINGS_TAB)
+    place.open.forEach { item -> item.game?.let { openGame(it) } ?: item.filter?.let { openFilter(it) } }
   }
 
   /** Texto que el buscador debe usar al abrirse (desde Compartir o un aviso). */
@@ -220,13 +242,14 @@ fun BacklogApp() {
     val api = remember(session) { Api(prefs.serverUrl, prefs.token) }
     ImageProxy.base = prefs.serverUrl.trim().trimEnd('/')
     DisposableEffect(api) { onDispose { api.close() } }
-    val app = remember(api) { AppState(api, prefs, scope, snackbar) }
+    val app = remember(api) { AppState(api, prefs, scope, snackbar).apply { restorePlace() } }
 
     CompositionLocalProvider(LocalApp provides app) {
       LaunchedEffect(app) {
         kotlinx.coroutines.delay(1200) // primero, la pantalla que se está viendo
         app.preload()
       }
+      LaunchedEffect(app.tab, app.stack.toList()) { app.savePlace() }
       // Cada pestaña recuerda por dónde ibas al volver a ella
       val tabStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
       val shared = dev.backloginfinito.app.platform.SharedSearch.text

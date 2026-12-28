@@ -26,6 +26,9 @@ expect fun localToday(): String
 /** Dirección del servidor que se propone al configurar (en la web, la misma desde la que se abre). */
 expect fun suggestedServerUrl(): String
 
+/** En la web, dónde estabas en esta pestaña del navegador, para volver ahí al recargar. En Android no guarda nada. */
+expect var savedPlace: String?
+
 @Composable expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 /**

@@ -275,6 +275,26 @@ class Api(baseUrl: String, private val token: String) {
 
   suspend fun year(year: Int): YearDetail = getJson("/api/years/$year")
 
+  suspend fun month(month: String): MonthDetail = getJson("/api/months/$month")
+
+  suspend fun storeProposals(): List<StoreProposal> = getJson("/api/stores/proposals")
+
+  suspend fun storeOptions(gameId: Int): List<StoreHours> = getJson("/api/games/$gameId/store-options")
+
+  suspend fun linkStore(storeId: Int, gameId: Int): GameDetail =
+    send("PUT", "/api/stores/$storeId/link", buildJsonObject { put("game_id", gameId) })
+
+  suspend fun notSameStore(storeId: Int, gameId: Int) {
+    check(
+      http.post(url("/api/stores/$storeId/not-same")) {
+        contentType(ContentType.Application.Json)
+        setBody(buildJsonObject { put("game_id", gameId) })
+      }
+    )
+  }
+
+  suspend fun unlinkStore(gameId: Int): GameDetail = send<GameDetail, JsonObject>("DELETE", "/api/games/$gameId/store-link", null)
+
   suspend fun reservaStale(): List<GameCard> = getJson("/api/reserva/stale")
 
   suspend fun reservaKeep(gameId: Int) {

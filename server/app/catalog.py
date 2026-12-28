@@ -39,8 +39,32 @@ _ARTICLES = re.compile(r"^(the|a|an)\s+")
 _NON_WORD = re.compile(r"[^a-z0-9]+")
 
 
+_MARKS = re.compile("[™®©℠]")
+_EDITION = re.compile(
+    r"[\s:,\-–—(]+(?:(?:the|\d+th|complete|definitive|deluxe|ultimate|gold|enhanced|premium|standard|special|legendary|royal|"
+    r"extended|digital|launch|day one|anniversary|collector'?s|game of the year|goty)\s+)+edition\)?\s*$"
+    r"|[\s:,\-–—(]+director'?s cut\)?\s*$"
+    r"|[\s:,\-–—(]+(?:goty|game of the year)\)?\s*$"
+    r"|[\s:,\-–—(]+edici[oó]n (?:digital |est[aá]ndar |completa |definitiva |deluxe |especial |premium |oro |ultimate |juego del año )+\)?\s*$",
+    re.IGNORECASE,
+)
+_CONSOLE = re.compile(r"[\s:,\-–—(]+(?:for |para )?PS[45](?:\s*(?:&|and|y|/)\s*PS[45])?\)?\s*$", re.IGNORECASE)
+
+
+def without_edition(name: str) -> str:
+    """«Tomb Raider: Definitive Edition» -> «Tomb Raider». Remakes y remasterizaciones se quedan: son otro juego."""
+    name = _MARKS.sub("", name or "").replace("’", "'")
+    return _EDITION.sub("", _CONSOLE.sub("", name) + " ").strip()
+
+
+def loose_name(name: str) -> str:
+    """Clave más tolerante que normalize_name: sin edición, consola ni posesivos («Marvel's» = «Marvel»)."""
+    return normalize_name(re.sub(r"'s\b", "", without_edition(name), flags=re.IGNORECASE))
+
+
 def normalize_name(name: str) -> str:
     """Clave para emparejar nombres escritos de forma algo distinta."""
+    name = _MARKS.sub("", name or "")  # si no, «War™» acabaría en «wartm»
     text = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
     text = text.replace("&", " and ")
     text = _ARTICLES.sub("", text.strip())
@@ -102,6 +126,11 @@ def get_or_create_entry(session: Session, game: Game) -> Entry:
         session.add(entry)
         session.flush()
     return entry
+
+
+def only_year_known(day: date) -> bool:
+    """Los terminados de los que solo se sabe el año se guardan como 31 de diciembre."""
+    return day.month == 12 and day.day == 31
 
 
 def touch(entry: Entry) -> None:

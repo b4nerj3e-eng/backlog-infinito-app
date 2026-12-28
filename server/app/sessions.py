@@ -167,33 +167,40 @@ def summary(session: Session, today: Optional[date] = None) -> dict:
         select(PlaySession).where(PlaySession.confirmed == True, PlaySession.day >= min(first_week, first_month))  # noqa: E712
     ).all()
     weeks = defaultdict(int)
+    week_games = defaultdict(lambda: defaultdict(int))
     months = defaultdict(int)
     games = defaultdict(int)
     for r in rows:
         if r.day >= first_week:
-            weeks[(r.day - timedelta(days=r.day.weekday())).isoformat()] += r.minutes
+            monday = (r.day - timedelta(days=r.day.weekday())).isoformat()
+            weeks[monday] += r.minutes
+            week_games[monday][r.game_id] += r.minutes
         if r.day >= first_month:
             months[r.day.strftime("%Y-%m")] += r.minutes
         if r.day > today - timedelta(days=30):
             games[r.game_id] += r.minutes
+
+    def ranking(minutes: dict[int, int]) -> list[dict]:
+        out = []
+        for gid, mins in sorted(minutes.items(), key=lambda kv: -kv[1]):
+            g = session.get(Game, gid)
+            out.append({"game_id": gid, "name": g.name if g else "?", "hours": round(mins / 60, 1)})
+        return out
+
     week_list = []
     for i in range(12):
         d = first_week + timedelta(weeks=i)
-        week_list.append({"start": d.isoformat(), "hours": round(weeks[d.isoformat()] / 60, 1)})
+        week_list.append({"start": d.isoformat(), "hours": round(weeks[d.isoformat()] / 60, 1), "games": ranking(week_games[d.isoformat()])})
     month_list = []
     y, m = first_month.year, first_month.month
     for _ in range(12):
         k = f"{y}-{m:02d}"
         month_list.append({"month": k, "hours": round(months[k] / 60, 1)})
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
-    top = []
-    for gid, mins in sorted(games.items(), key=lambda kv: -kv[1])[:8]:
-        g = session.get(Game, gid)
-        top.append({"game_id": gid, "name": g.name if g else "?", "hours": round(mins / 60, 1)})
     return {
         "weeks": week_list,
         "months": month_list,
-        "top_games": top,
+        "top_games": ranking(games)[:8],
         "pace": {
             "mode": pace_mode(session),
             "fixed": app_settings.hours_per_day(session),

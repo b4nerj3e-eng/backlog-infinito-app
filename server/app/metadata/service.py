@@ -77,12 +77,17 @@ class MetadataService:
                 log.warning("IGDB falló para %s: %r", game.name, exc)
 
         if force or self._stale(game.hltb_fetched_at):
-            times = await self.hltb_lookup(game.name, year) if self.hltb_enabled else None
+            answered = True
+            try:
+                times = await self.hltb_lookup(game.name, year) if self.hltb_enabled else None
+            except hltb.HltbUnavailable as exc:
+                log.warning("HLTB no contesta: %s", exc)
+                times, answered = None, False
             if times and (times.get("main") or times.get("extra")):
                 game.hltb_id = times.get("hltb_id")
                 game.hltb_main, game.hltb_extra, game.hltb_complete = times["main"], times["extra"], times["complete"]
                 game.hltb_source = "hltb"
-            elif self.igdb.configured and game.igdb_id:
+            elif game.hltb_source != "hltb" and self.igdb.configured and game.igdb_id:
                 try:
                     ttb = await self.igdb.time_to_beat(game.igdb_id)
                 except Exception:
@@ -90,7 +95,8 @@ class MetadataService:
                 if ttb:
                     game.hltb_main, game.hltb_extra, game.hltb_complete = ttb["main"], ttb["extra"], ttb["complete"]
                     game.hltb_source = "igdb"
-            game.hltb_fetched_at = utcnow()
+            if answered:  # si no, se reintenta en la próxima revisión
+                game.hltb_fetched_at = utcnow()
 
         if self.sgdb.configured and (force or self._stale(game.sgdb_fetched_at)):
             try:
