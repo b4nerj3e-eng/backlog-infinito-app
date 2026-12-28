@@ -5,7 +5,7 @@ import json
 from collections import Counter
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlmodel import Session, select
@@ -155,8 +155,9 @@ def notices_seen(session: Session = Depends(get_session)):
 
 
 @router.post("/stores/sync")
-async def sync_stores(session: Session = Depends(get_session)):
+async def sync_stores(tasks: BackgroundTasks, session: Session = Depends(get_session)):
     new = await stores.sync_all(session)
+    tasks.add_task(history.fill_lists_blocking)  # las listas de trofeos siguen solas después de responder
     return {"new": new, **new_store_games(session)}
 
 

@@ -105,16 +105,25 @@ fun HistorySection(game: GameDetail) {
 @Composable
 fun TrophiesSection(game: GameDetail, color: Color, onChange: (GameDetail) -> Unit) {
   var open by remember { mutableStateOf<Int?>(null) }
-  if (game.trophies.isEmpty()) return
+  val asked = if (game.trophies.any { it.total == null }) askedTrophies(game) else null
+  val sets = asked?.value ?: game.trophies
+  if (sets.isEmpty()) return
   Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    SectionTitle(if (game.trophies.all { it.store == "psn" }) "Trofeos" else if (game.trophies.none { it.store == "psn" }) "Logros" else "Trofeos y logros")
-    game.trophies.forEach { t -> TrophyCard(t, color) { open = t.id } }
+    SectionTitle(if (sets.all { it.store == "psn" }) "Trofeos" else if (sets.none { it.store == "psn" }) "Logros" else "Trofeos y logros")
+    sets.forEach { t -> TrophyCard(t, color, failed = asked?.errorMessage) { open = t.id } }
   }
   open?.let { id -> TrophySheet(game, id, color, onDismiss = { open = null }, onChange = onChange) }
 }
 
+/** Los logros que el servidor aún no ha bajado se piden al abrir la ficha (comparte caché con la lista). */
 @Composable
-private fun TrophyCard(t: TrophySet, color: Color, onClick: () -> Unit) {
+private fun askedTrophies(game: GameDetail): Loaded<List<TrophySet>> {
+  val app = LocalApp.current
+  return rememberLoad(game.id, cache = "trophies") { app.api.trophies(game.id) }
+}
+
+@Composable
+private fun TrophyCard(t: TrophySet, color: Color, failed: String? = null, onClick: () -> Unit) {
   Column(
     Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Palette.surface).clickable(onClick = onClick).padding(14.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -128,7 +137,7 @@ private fun TrophyCard(t: TrophySet, color: Color, onClick: () -> Unit) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
       )
-      Text(if (total != null) "${t.earned} de $total" else kind(t.store, t.earned), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+      Text(if (total != null) "${t.earned} de $total" else if (t.earned > 0) kind(t.store, t.earned) else "", fontWeight = FontWeight.Bold, fontSize = 14.sp)
       Text("  ›", color = Palette.textMuted, fontSize = 14.sp)
     }
     if (total != null && total > 0) ProgressLine(t.earned.toFloat() / total, color)
@@ -139,6 +148,12 @@ private fun TrophyCard(t: TrophySet, color: Color, onClick: () -> Unit) {
     }
     val line = listOfNotNull(awardLabel(t.award), t.lastOn?.let { "el último, el ${fmtDate(it)}" }).joinToString(" · ")
     if (line.isNotEmpty()) Text(line.replaceFirstChar { it.uppercase() }, color = Palette.textMuted, fontSize = 12.5.sp)
+    val error = t.error ?: failed?.takeIf { total == null && t.earned == 0 }
+    if (error != null) {
+      Text(error, color = Palette.warning, fontSize = 13.sp, lineHeight = 17.sp)
+    } else if (total == null && t.earned == 0) {
+      Text("Pidiendo tus logros…", color = Palette.textMuted, fontSize = 12.5.sp)
+    }
   }
 }
 

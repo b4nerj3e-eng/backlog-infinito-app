@@ -35,7 +35,7 @@ FINISHED = (Status.terminado, Status.completado)
 
 # PlayStation pide no pasar de unas 300 peticiones cada 15 minutos
 PAUSE = 1.0
-LISTS_PER_RUN = 100
+LISTS_PER_RUN = 100  # de cada sitio
 status: dict = {"error": None}
 _filling = threading.Lock()
 
@@ -122,7 +122,9 @@ async def fetch_steam_list(appid: str) -> list[dict]:
             params={"key": s.steam_api_key, "steamid": s.steam_id, "appid": appid, "l": "spanish"},
         )
         if r.status_code == 403:
-            raise SteamPrivate("Steam no deja ver tus logros: pon «Detalles de los juegos» en público en la privacidad del perfil.")
+            if "public" in r.text.lower():
+                raise SteamPrivate("Steam no deja ver tus logros: pon «Detalles de los juegos» en público en la privacidad de tu perfil de Steam.")
+            raise RuntimeError("Steam rechaza la clave al pedir los logros: revisa STEAM_API_KEY y STEAM_ID en el .env del servidor.")
         if r.status_code == 400:  # el juego no tiene logros
             return []
         r.raise_for_status()
@@ -444,15 +446,31 @@ def _needs_list(ts: TrophySet) -> bool:
     return ts.game_id is not None and ts.store != "ff14" and ts.total != 0 and ts.fetched != (ts.signature or "")
 
 
+def _todo(session: Session, limit: int) -> list[int]:
+    """Listas por bajar, primero las de lo jugado hace menos y alternando sitios, para que ninguno espere a que acabe otro."""
+    played = {
+        (g.store, g.store_id): g.last_played
+        for g in session.exec(select(StoreGame).where(StoreGame.store == "steam", StoreGame.last_played != None)).all()  # noqa: E711
+    }
+    by_store: dict[str, list[TrophySet]] = {}
+    for t in session.exec(select(TrophySet).where(TrophySet.game_id != None)).all():  # noqa: E711
+        if _needs_list(t):
+            by_store.setdefault(t.store, []).append(t)
+    turns = []
+    for rows in by_store.values():
+        # De Steam no se sabe el último logro hasta bajar la lista: vale la última partida
+        rows.sort(key=lambda t: t.last_on or played.get((t.store, t.store_id)) or date.min, reverse=True)
+        turns += [(i, t.store, t.id) for i, t in enumerate(rows[:limit])]
+    return [tid for _, _, tid in sorted(turns)]
+
+
 async def fill_lists(session: Session, limit: int = LISTS_PER_RUN) -> int:
     """Baja las listas que faltan o han cambiado, primero las de lo que has jugado hace menos."""
     if not _filling.acquire(blocking=False):
         return 0
     done = 0
     try:
-        todo = [t for t in session.exec(select(TrophySet).where(TrophySet.game_id != None)).all() if _needs_list(t)]  # noqa: E711
-        todo.sort(key=lambda t: t.last_on or date.min, reverse=True)
-        ids, skip = [t.id for t in todo[:limit]], set()
+        ids, skip = _todo(session, limit), set()
         for tid in ids:
             ts = session.get(TrophySet, tid)
             if ts is None or ts.store in skip:
@@ -504,6 +522,8 @@ async def lists_for(session: Session, game_id: int) -> list[dict]:
                 session.rollback()
                 ts = session.get(TrophySet, tid)
                 error = str(exc) if isinstance(exc, RuntimeError) else "No se pudo leer la lista ahora mismo."
+        if ts.total == 0 and not error:  # resulta que ese juego no tiene logros
+            continue
         # Los conseguidos primero, del más nuevo al más viejo; el resto, en el orden del juego
         items = sorted(ts.items or [], key=lambda i: (not i["earned"], -date.fromisoformat(i["day"]).toordinal() if i["day"] else 0))
         out.append({**set_out(ts), "items": items, "error": error})
@@ -542,8 +562,8 @@ def set_out(ts: TrophySet) -> dict:
 
 
 def sets_out(session: Session, game_id: int) -> list[dict]:
-    # Los de Steam no se saben hasta bajar la lista
-    return [set_out(t) for t in _by_game(session, game_id) if t.total is not None or t.earned]
+    # Los de Steam no se saben hasta bajar la lista: van sin total y la ficha la pide al abrirse
+    return [set_out(t) for t in _by_game(session, game_id)]
 
 
 SOURCES = {"psn": "PlayStation", "steam": "Steam", "gw2": "Guild Wars 2", "warframe": "Warframe", "retro": "RetroAchievements", "ff14": "Lodestone"}
