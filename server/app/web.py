@@ -95,6 +95,14 @@ class _WebFiles(StaticFiles):
             return
         await super().__call__(scope, receive, send)
 
+    def file_response(self, full_path, *args, **kwargs):
+        # Sin esto el navegador se queda horas con el backlog.js viejo aunque se pulse F5. Con «no-cache»
+        # pregunta siempre si ha cambiado; los .wasm llevan su huella en el nombre y no cambian nunca.
+        resp = super().file_response(full_path, *args, **kwargs)
+        hashed = str(full_path).endswith(".wasm")
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable" if hashed else "no-cache"
+        return resp
+
 
 def mount_web(app) -> None:
     d = web_dir()
