@@ -104,6 +104,8 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
   var rating by remember { mutableStateOf(game.entry?.rating) }
   var finishedOn by remember { mutableStateOf(game.entry?.completionDate.orEmpty()) }
   var review by remember { mutableStateOf(game.entry?.review.orEmpty()) }
+  var startedOn by remember { mutableStateOf(game.entry?.startedOn.orEmpty()) }
+  var durationGoal by remember { mutableStateOf(game.entry?.durationGoal ?: "main") }
   var newSubgenre by remember { mutableStateOf(false) }
   var saving by remember { mutableStateOf(false) }
   var confirmDelete by remember { mutableStateOf(false) }
@@ -137,6 +139,8 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
         if (rating == null) put("clear_rating", true) else put("rating", rating)
       }
       if (review != game.entry?.review.orEmpty()) put("review", review)
+      if (durationGoal != (game.entry?.durationGoal ?: "main")) put("duration_goal", durationGoal)
+      if (startedOn != game.entry?.startedOn.orEmpty()) put("started_on", startedOn.ifBlank { null }?.let { JsonPrimitive(it) } ?: JsonNull)
       val finished = normalizeFinishDate(finishedOn)
       if (finished != game.entry?.completionDate) put("completion_date", finished?.let { JsonPrimitive(it) } ?: JsonNull)
     }
@@ -207,6 +211,14 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
       }
 
       // El resto, plegado con un resumen de lo que tiene
+      val fromStores = game.history?.takeIf { it.startedFrom != "manual" }?.startedOn
+      Collapsible("Empezado", if (startedOn.isNotBlank()) fmtDate(startedOn) else fromStores?.let { "${fmtDate(it)} (automático)" } ?: "Sin fecha") {
+        DateField(startedOn, { startedOn = it }, "Empezado el", Modifier.fillMaxWidth())
+        if (startedOn.isNotBlank()) {
+          TextButton(onClick = { startedOn = "" }) { Text("Quitar la mía y usar la de tus tiendas y trofeos") }
+        }
+      }
+
       val sub = subgenres.value?.firstOrNull { it.id == subgenreId }
       Collapsible("Subgénero", sub?.label ?: "Sin subgénero") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -294,6 +306,18 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
             Field("Jugadas", played, { played = it }, Modifier.weight(1f), number = true)
           }
           Field("Duración a mano", estimate, { estimate = it }, Modifier.weight(1f), number = true, hint = "vacío = HLTB")
+        }
+        if (estimate.isBlank()) {
+          Text("Qué cuenta de HowLongToBeat", color = Palette.textMuted, fontSize = 12.5.sp)
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("main" to game.hltb.main, "extra" to game.hltb.extra, "complete" to game.hltb.complete).forEach { (key, h) ->
+              SoftChip(
+                selected = durationGoal == key,
+                onClick = { durationGoal = key },
+                label = { Text(durationGoals.getValue(key) + (h?.let { " · ${fmtHours(it)}" } ?: "")) },
+              )
+            }
+          }
         }
       }
 

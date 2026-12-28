@@ -127,6 +127,9 @@ async def auto_refresh_loop(first_delay: float = 20) -> None:
                 app_settings.set_value(session, "auto_sync_at", utcnow().isoformat())
                 session.commit()
             await asyncio.to_thread(_sync_stores_and_mmos)
+            from .. import history
+
+            await asyncio.to_thread(history.fill_lists_blocking)
         except Exception:  # pragma: no cover
             log.exception("Fallo sincronizando Steam/PSN o MMOs")
         await asyncio.sleep(AUTO_INTERVAL_SECONDS)

@@ -33,6 +33,8 @@ class Settings:
     romm_password: str = ""
     ra_user: str = ""
     ra_api_key: str = ""
+    # Zona horaria en la que juegas: las tiendas dan las horas en UTC y una partida de madrugada cambia de día.
+    timezone: str = "Europe/Madrid"
 
 
 @lru_cache
@@ -62,4 +64,5 @@ def get_settings() -> Settings:
         romm_password=os.environ.get("ROMM_PASSWORD", ""),
         ra_user=os.environ.get("RA_USER", "").strip(),
         ra_api_key=os.environ.get("RA_API_KEY", "").strip(),
+        timezone=os.environ.get("BI_TIMEZONE", "").strip() or "Europe/Madrid",
     )

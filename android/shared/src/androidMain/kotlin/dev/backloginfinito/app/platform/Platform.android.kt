@@ -40,6 +40,15 @@ actual fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient =
 
 actual val isWeb: Boolean = false
 
+actual val installedVersion: Pair<Int, String>? by lazy {
+  runCatching {
+      val info = AndroidPlatform.context.run { packageManager.getPackageInfo(packageName, 0) }
+      @Suppress("DEPRECATION") val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
+      code to info.versionName.orEmpty()
+    }
+    .getOrNull()
+}
+
 actual fun localToday(): String = java.time.LocalDate.now().toString()
 
 actual var savedPlace: String?

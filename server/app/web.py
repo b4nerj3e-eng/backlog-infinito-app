@@ -30,6 +30,11 @@ IMAGE_HOSTS = (
     "worldofwarcraft.com",
     "blizzard.com",
     "guildwars2.com",
+    # Iconos de trofeos y logros
+    "playstation.com",
+    "playstation.net",
+    "steamcdn-a.akamaihd.net",
+    "retroachievements.org",
 )
 router = APIRouter(include_in_schema=False)
 

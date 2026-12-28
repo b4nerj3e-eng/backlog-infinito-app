@@ -14,7 +14,7 @@ from typing import Optional
 import httpx
 from sqlmodel import Session, select
 
-from . import app_settings
+from . import app_settings, history
 from .config import get_settings
 from .models import Game
 
@@ -49,11 +49,21 @@ async def fetch_retro() -> dict:
             games.extend(page)
             if len(page) < 50:
                 break
+        progress: list[dict] = []
+        while True:  # todos los juegos en los que tienes logros, con el premio y su fecha
+            r = await http.get(f"{API}/API_GetUserCompletionProgress.php", params={**params, "c": 500, "o": len(progress)})
+            if r.status_code != 200:
+                break
+            body = r.json() or {}
+            page = body.get("Results") or []
+            progress.extend(page)
+            if not page or len(progress) >= _int(body.get("Total")):
+                break
         summary = {}
         r = await http.get(f"{API}/API_GetUserSummary.php", params={**params, "g": 0, "a": 0})
         if r.status_code == 200:
             summary = r.json() or {}
-    return {"games": games, "summary": summary}
+    return {"games": games, "progress": progress, "summary": summary}
 
 
 _fetch = {"retro": fetch_retro}
@@ -99,6 +109,10 @@ async def sync_retro(session: Session) -> dict:
         if key not in out:  # el primero es el más reciente
             out[key] = info
     app_settings.set_value(session, KEY, json.dumps(out))
+    played = {str(rg.get("GameID")): rg.get("LastPlayed") for rg in data.get("games") or []}
+    history.upsert_retro(
+        session, [{**r, "LastPlayed": played.get(str(r.get("GameID")))} for r in data.get("progress") or []], by_name, _norm
+    )
     session.commit()
     return {"configured": True, "updated": 0, "linked": len(out), "missing": missing[:10]}
 

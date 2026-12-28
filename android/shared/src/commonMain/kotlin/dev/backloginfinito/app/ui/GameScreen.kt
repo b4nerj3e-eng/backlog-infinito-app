@@ -421,7 +421,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
 
       game.deal?.let { deal -> DealCard(deal) }
 
-      game.retro?.let { r ->
+      game.retro?.takeIf { game.trophies.none { t -> t.store == "retro" } || it.presence != null }?.let { r ->
         // RetroAchievements: lo que registra el emulador al jugar (logros, última vez, qué haces ahora)
         Column(
           Modifier.padding(horizontal = 20.dp)
@@ -433,7 +433,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Text("RetroAchievements" + (r.console?.let { " · $it" } ?: ""), style = MaterialTheme.typography.titleSmall)
-          if (r.total > 0) {
+          if (r.total > 0 && game.trophies.none { it.store == "retro" }) {
             Text("${r.achieved} de ${r.total} logros" + (r.percent?.let { " ($it %)" } ?: ""), fontSize = 13.5.sp)
             androidx.compose.material3.LinearProgressIndicator(
               progress = { r.achieved.toFloat() / r.total },
@@ -447,6 +447,9 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
           r.presence?.let { Text("Ahora: $it", color = Palette.textMuted, fontSize = 12.5.sp) }
         }
       }
+
+      HistorySection(game)
+      TrophiesSection(game, laneColor, onChange)
 
       if (game.entry != null && game.inCollection) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -471,9 +474,27 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
           )
         }
         val max = listOfNotNull(game.hltb.main, game.hltb.extra, game.hltb.complete).maxOrNull() ?: 0.0
-        HltbBar("Historia", game.hltb.main, max, laneColor)
-        HltbBar("Historia + extras", game.hltb.extra, max, laneColor.copy(alpha = 0.8f))
-        HltbBar("Completarlo todo", game.hltb.complete, max, laneColor.copy(alpha = 0.6f))
+        // La elegida es la que cuenta en los carriles y las fechas; escribir las horas a mano manda sobre las tres
+        val entry = game.entry
+        val goal = entry?.durationGoal.takeIf { entry?.estimateHours == null }
+        listOf("main" to game.hltb.main, "extra" to game.hltb.extra, "complete" to game.hltb.complete).forEach { (key, hours) ->
+          HltbBar(
+            durationGoals.getValue(key),
+            hours,
+            max,
+            laneColor,
+            selected = goal == key,
+            onClick = if (entry != null && hours != null) ({ if (goal != key) patch("duration_goal" to key) }) else null,
+          )
+        }
+        if (entry != null && max > 0) {
+          Text(
+            if (goal != null) "Cuenta «${durationGoals[goal]}» para tus fechas. Toca otra para cambiarla."
+            else "Cuentan las ${fmtHours(entry.estimateHours)} ${if (entry.estimateManual) "que pusiste tú" else "importadas"}. Toca una para usarla.",
+            color = Palette.textMuted,
+            fontSize = 12.5.sp,
+          )
+        }
       }
 
       if (!game.summary.isNullOrBlank()) {
@@ -671,13 +692,28 @@ private fun durationSource(game: GameDetail): String =
     game.entry?.estimateHours != null -> if (game.entry.estimateManual) " (puesta por ti)" else " (importada, HowLongToBeat no la tiene)"
     game.hltb.main == null -> ""
     game.hltb.source == "igdb" -> " (IGDB)"
+    game.entry != null && game.entry.durationGoal != "main" -> " (${durationGoals[game.entry.durationGoal]?.lowercase()}, HowLongToBeat)"
     else -> " (HowLongToBeat)"
   }
 
+/** Las tres duraciones de HowLongToBeat. */
+internal val durationGoals = mapOf("main" to "Historia", "extra" to "Historia + extras", "complete" to "Completarlo todo")
+
 @Composable
-private fun HltbBar(label: String, hours: Double?, max: Double, color: Color) {
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    Text(label, color = Color(0xFFD0D3D9), fontSize = 14.sp, modifier = Modifier.width(128.dp))
+private fun HltbBar(label: String, hours: Double?, max: Double, base: Color, selected: Boolean, onClick: (() -> Unit)?) {
+  val color = if (selected) base else base.copy(alpha = 0.4f)
+  Row(
+    Modifier.clip(RoundedCornerShape(8.dp)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 5.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Text(
+      label,
+      color = if (selected) Palette.text else Color(0xFFD0D3D9),
+      fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+      fontSize = 14.sp,
+      modifier = Modifier.width(132.dp),
+    )
     ProgressLine(if (hours != null && max > 0) (hours / max).toFloat() else 0f, color, Modifier.weight(1f), height = 8.dp)
     Text(fmtHours(hours), fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.width(54.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
   }

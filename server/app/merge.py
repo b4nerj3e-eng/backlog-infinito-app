@@ -9,7 +9,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
-from .models import Copy, Entry, Game, Goal, LaneItem, ListItem, PlaySession, Status, StoreGame, Tracker, TrackerItem
+from .models import Copy, Entry, Game, Goal, LaneItem, ListItem, PlaySession, Status, StoreGame, Tracker, TrackerItem, TrophySet
 
 FINISHED = (Status.terminado, Status.completado)
 
@@ -43,6 +43,9 @@ def purge_game(session: Session, game_id: int) -> None:
     for sg in session.exec(select(StoreGame).where(StoreGame.game_id == game_id)).all():
         sg.game_id = None
         session.add(sg)
+    for ts in session.exec(select(TrophySet).where(TrophySet.game_id == game_id)).all():
+        ts.game_id = None
+        session.add(ts)
     for part in session.exec(select(Game).where(Game.part_of_id == game_id)).all():
         part.part_of_id = None
         session.add(part)

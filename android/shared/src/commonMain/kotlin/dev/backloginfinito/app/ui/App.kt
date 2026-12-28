@@ -120,6 +120,8 @@ class AppState(
     load("releases") { api.wishlistReleases(30) }
     load("sessions-summary") { api.sessionsSummary() }
     dev.backloginfinito.app.platform.localToday().take(7).let { m -> load("month", m) { api.month(m) } }
+    load("trophy-summary") { api.trophySummary() }
+    load("finish-dates") { api.finishDates() }
     load("store-proposals") { api.storeProposals() }
     load("years") { api.years() }
     @Suppress("UNCHECKED_CAST")

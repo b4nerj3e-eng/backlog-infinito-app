@@ -104,8 +104,13 @@ def confirm_session(session: Session, s: PlaySession, minutes: Optional[int] = N
     return s
 
 
-def record_store_deltas(session: Session, minutes_by_game: dict[int, int], today: Optional[date] = None) -> int:
-    """Compara las horas de tienda con la última vez: si subieron, propone una sesión de hoy."""
+def record_store_deltas(
+    session: Session, minutes_by_game: dict[int, int], today: Optional[date] = None, played_on: Optional[dict[int, date]] = None
+) -> int:
+    """Compara las horas de tienda con la última vez: si subieron, propone una sesión.
+
+    Va al último día que jugaste según la tienda (`played_on`), si es de esta semana; si no se sabe, a hoy.
+    """
     today = today or date.today()
     raw = app_settings.get_value(session, "playtime_snapshot")
     snap = {int(k): v for k, v in json.loads(raw).items()} if raw else None
@@ -118,15 +123,18 @@ def record_store_deltas(session: Session, minutes_by_game: dict[int, int], today
             delta = minutes - prev
             if delta < MIN_STORE_DELTA:
                 continue
+            day = (played_on or {}).get(game_id) or today
+            if not today - timedelta(days=7) <= day <= today:
+                day = today
             row = session.exec(
                 select(PlaySession).where(
-                    PlaySession.game_id == game_id, PlaySession.day == today, PlaySession.source == "tiendas"
+                    PlaySession.game_id == game_id, PlaySession.day == day, PlaySession.source == "tiendas"
                 )
             ).first()
             if row:
                 row.minutes += delta
             else:
-                row = PlaySession(game_id=game_id, day=today, minutes=delta, source="tiendas", confirmed=False)
+                row = PlaySession(game_id=game_id, day=day, minutes=delta, source="tiendas", confirmed=False)
                 made += 1
             session.add(row)
     app_settings.set_value(session, "playtime_snapshot", json.dumps({str(k): v for k, v in minutes_by_game.items()}))

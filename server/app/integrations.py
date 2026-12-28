@@ -184,6 +184,10 @@ async def sync_ff14(session: Session) -> dict:
     full = parse_lodestone_jobs_full(jobs_page)
     profile = parse_lodestone_profile(main) if main.strip() else {}
     save_profile(session, "ff14", {**profile, "bars": full, "url": LODESTONE.format(id=cid).replace("class_job/", "")})
+    try:
+        await _ff14_achievements(session, cid, tracker.game_id)
+    except Exception as exc:  # los niveles valen aunque fallen los logros
+        log.info("FF14: sin logros (%r)", exc)
     if not jobs:
         return {"configured": True, "error": "Lodestone no devolvió clases (¿perfil privado?)."}
     by_alias: dict[str, dict] = {}
@@ -196,6 +200,66 @@ async def sync_ff14(session: Session) -> dict:
         if job and _set_level(session, item, job["level"]):
             updated += 1
     return {"configured": True, "updated": updated, "jobs": len(jobs)}
+
+
+_ACHIEVEMENT_RE = re.compile(
+    r'achievement/detail/(\d+)/".*?<img src="([^"]+)".*?ldst_strftime\((\d+),.*?entry__activity__txt">(.*?)</p>', re.S
+)
+
+
+def parse_lodestone_achievements(page: str) -> dict:
+    """Logros conseguidos (del más nuevo al más viejo) de una página de Lodestone, el total y cuántas páginas hay."""
+    total = re.search(r'parts__total">\s*([\d.,]+)', page)
+    pages = re.search(r"Page \d+ of (\d+)", page)
+    items = []
+    for aid, icon, when, text in _ACHIEVEMENT_RE.findall(page):
+        text = html.unescape(re.sub(r"<[^>]+>", "", text)).strip()
+        name = re.search(r'"(.+)"', text)
+        items.append({"id": aid, "name": name.group(1) if name else text, "icon": icon, "when": int(when)})
+    return {"total": _num(total.group(1)) if total else None, "pages": int(pages.group(1)) if pages else 1, "items": items}
+
+
+async def fetch_lodestone_achievements(character_id: str, known: set[str]) -> dict:
+    """Página a página hasta encontrar algo que ya estaba guardado."""
+    base = LODESTONE.format(id=character_id).replace("class_job/", "achievement/")
+    out: dict = {"total": None, "items": []}
+    async with httpx.AsyncClient(timeout=30, headers=UA) as http:
+        page, pages = 1, 1
+        while page <= min(pages, 100):
+            r = await http.get(base, params={"page": page})
+            r.raise_for_status()
+            got = parse_lodestone_achievements(r.text)
+            pages = got["pages"]
+            out["total"] = got["total"]
+            out["items"] += got["items"]
+            if not got["items"] or any(i["id"] in known for i in got["items"]):
+                break
+            page += 1
+    return out
+
+
+async def _ff14_achievements(session: Session, cid: str, game_id: int) -> None:
+    from . import history
+    from .models import TrophySet
+    from .stores import day_of
+
+    session.commit()  # las peticiones que siguen no deben dejar la base de datos bloqueada
+    ts = session.exec(select(TrophySet).where(TrophySet.store == "ff14", TrophySet.store_id == cid)).first()
+    old = {i["id"]: i for i in (ts.items if ts else [])}
+    got = await _fetch["lodestone_achievements"](cid, set(old))
+    if not got["items"]:  # perfil con los logros en privado
+        return
+    if ts is None:
+        ts = TrophySet(store="ff14", store_id=cid, name="Final Fantasy XIV", platform="Lodestone")
+    new = [
+        {**history._item(i["name"], None, i["icon"], day_of(i["when"]), earned=True), "id": i["id"]}
+        for i in got["items"]
+        if i["id"] not in old
+    ]
+    ts.game_id = game_id
+    history._save_items(ts, new + list(old.values()))
+    ts.earned = got["total"] or ts.earned
+    session.add(ts)
 
 
 # ---------------------------------------------------------------- Guild Wars 2
@@ -221,7 +285,7 @@ async def fetch_gw2() -> dict:
         extra: dict = {}
         problems: list[str] = []
         for field, path in (
-            ("account", "/account"),
+            ("account", "/account?v=2019-02-21T00:00:00Z"),  # desde esa versión trae last_modified
             ("characters_full", "/characters?ids=all"),
             ("wallet", "/account/wallet"),
             ("vault_daily", "/account/wizardsvault/daily"),
@@ -232,7 +296,7 @@ async def fetch_gw2() -> dict:
             except httpx.HTTPError as exc:
                 log.info("GW2: no pude leer %s (%r)", path, exc)
                 code = getattr(getattr(exc, "response", None), "status_code", "?")
-                problems.append(f"{path} ({code})")
+                problems.append(f"{path.partition('?')[0]} ({code})")
         # Nombres de especializaciones, títulos y gremios para la ficha de cada personaje.
         chars = extra.get("characters_full") or []
 
@@ -461,6 +525,14 @@ async def _find_realms(http: httpx.AsyncClient, auth: dict, realm: str, hint: st
     return found, sorted(set(seen))
 
 
+def _login_day(d: dict) -> Optional[str]:
+    from .stores import day_of
+
+    ms = d.get("last_login_timestamp")
+    day = day_of(ms / 1000) if ms else None
+    return f"{day.day}/{day.month}/{day.year}" if day else None
+
+
 async def _character(http: httpx.AsyncClient, auth: dict, flavour: str, slug: str, name: str) -> dict:
     r = await http.get(
         f"{BLIZZARD_API}/profile/wow/character/{slug}/{quote(name.lower())}",
@@ -479,6 +551,7 @@ async def _character(http: httpx.AsyncClient, auth: dict, flavour: str, slug: st
         "faction": (d.get("faction") or {}).get("name"),
         "ilvl": d.get("equipped_item_level"),
         "achievements": d.get("achievement_points"),
+        "last_login": _login_day(d),
     }
     if not flavour:  # imagen y M+ solo en WoW actual
         base = f"{BLIZZARD_API}/profile/wow/character/{slug}/{quote(name.lower())}"
@@ -588,6 +661,7 @@ async def fetch_wow_forever(names: list[str]) -> dict:
                 "guild": ((d.get("guild") or {}).get("name") or None),
                 "achievements": d.get("achievement_points"),
                 "ilvl": d.get("equipped_item_level"),
+                "last_login": _login_day(d),
             }
             if isinstance(c["guild"], dict):
                 c["guild"] = c["guild"].get("es_ES") or next(iter(c["guild"].values()), None)
@@ -634,6 +708,7 @@ async def sync_wow(session: Session) -> dict:
                             {"label": "Ruleset", "value": c.get("ruleset")} if c.get("ruleset") else None,
                             {"label": "Hermandad", "value": c.get("guild")} if c.get("guild") else None,
                             {"label": "Logros", "value": str(c["achievements"])} if c.get("achievements") else None,
+                            {"label": "Última conexión", "value": c["last_login"]} if c.get("last_login") else None,
                         )
                         if d
                     ],
@@ -708,6 +783,7 @@ async def sync_wow_retail(session: Session) -> dict:
                         for d in (
                             {"label": "Facción", "value": c.get("faction")} if c.get("faction") else None,
                             {"label": "Logros", "value": str(c["achievements"])} if c.get("achievements") else None,
+                            {"label": "Última conexión", "value": c["last_login"]} if c.get("last_login") else None,
                         )
                         if d
                     ],
@@ -805,11 +881,13 @@ async def sync_warframe(session: Session) -> dict:
     if secs and game_id:
         # Horas como una tienda más: suben las del juego y salen sesiones propuestas.
         from .models import StoreGame
-        from .stores import apply_playtime
+        from .stores import apply_playtime, day_of
 
         row = session.exec(select(StoreGame).where(StoreGame.store == "warframe", StoreGame.store_id == "account")).first()
         if row is None:
             row = StoreGame(store="warframe", store_id="account", name="Warframe", baseline=True)
+        created = ((((data.get("Results") or [{}])[0].get("Created") or {}).get("$date") or {}).get("$numberLong")) if data else None
+        row.first_played = day_of(int(created) / 1000 if str(created or "").isdigit() else None) or row.first_played
         row.game_id = game_id
         row.playtime_minutes = round(secs / 60)
         session.add(row)
@@ -905,6 +983,7 @@ def source_for(title: str) -> Optional[str]:
 def _gw2_hours(session: Session, tracker: Tracker, data: dict) -> None:
     """Horas de GW2 (suma de tus personajes) como si fuera una tienda más: así entran en Resumen."""
     from .models import StoreGame
+    from .stores import day_of
 
     seconds = sum((c.get("age") or 0) for c in data.get("characters_full") or [])
     if not seconds:
@@ -913,6 +992,9 @@ def _gw2_hours(session: Session, tracker: Tracker, data: dict) -> None:
     if row is None:
         row = StoreGame(store="gw2", store_id="account", name="Guild Wars 2", baseline=True)
     row.game_id = tracker.game_id
+    acc = data.get("account") or {}
+    row.first_played = day_of(acc.get("created")) or row.first_played
+    row.last_played = day_of(acc.get("last_modified")) or row.last_played
     row.playtime_minutes = round(seconds / 60)
     session.add(row)
     session.flush()
@@ -982,6 +1064,7 @@ def auto_goals(session: Session) -> int:
 
 _fetch = {
     "lodestone": fetch_lodestone,
+    "lodestone_achievements": fetch_lodestone_achievements,
     "gw2": fetch_gw2,
     "wow": fetch_wow_forever,
     "wow_retail": fetch_wow_retail,
@@ -1024,6 +1107,10 @@ def start_background_sync() -> bool:
             await asyncio.to_thread(run_blocking)
         finally:
             status["running"] = False
+        # Las listas de trofeos tardan (van despacio a propósito): siguen solas cuando ya está lo demás
+        from . import history
+
+        await asyncio.to_thread(history.fill_lists_blocking)
 
     status["running"] = True
     _task = asyncio.get_running_loop().create_task(run())

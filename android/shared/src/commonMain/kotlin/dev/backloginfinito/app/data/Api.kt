@@ -295,6 +295,18 @@ class Api(baseUrl: String, private val token: String) {
 
   suspend fun unlinkStore(gameId: Int): GameDetail = send<GameDetail, JsonObject>("DELETE", "/api/games/$gameId/store-link", null)
 
+  suspend fun trophies(gameId: Int): List<TrophySet> = getJson("/api/games/$gameId/trophies")
+
+  suspend fun unlinkTrophies(setId: Int): GameDetail = send<GameDetail, JsonObject>("DELETE", "/api/trophies/$setId/link", null)
+
+  suspend fun trophySummary(): TrophySummary = getJson("/api/trophies/summary")
+
+  suspend fun finishDates(): List<FinishProposal> = getJson("/api/finish-dates")
+
+  suspend fun setFinishDates(body: FinishDatesBody): List<FinishProposal> = send("POST", "/api/finish-dates", body)
+
+  suspend fun version(): VersionOut = getJson("/api/version")
+
   suspend fun reservaStale(): List<GameCard> = getJson("/api/reserva/stale")
 
   suspend fun reservaKeep(gameId: Int) {

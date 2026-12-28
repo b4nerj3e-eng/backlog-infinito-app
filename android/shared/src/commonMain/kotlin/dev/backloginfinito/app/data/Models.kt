@@ -142,6 +142,10 @@ data class EntryOut(
   @SerialName("hours_played") val hoursPlayed: Double = 0.0,
   @SerialName("estimate_hours") val estimateHours: Double? = null,
   @SerialName("estimate_manual") val estimateManual: Boolean = false,
+  /** Qué duración de HowLongToBeat cuenta: main (historia), extra o complete. */
+  @SerialName("duration_goal") val durationGoal: String = "main",
+  /** Empezado, solo si lo pusiste a mano. */
+  @SerialName("started_on") val startedOn: String? = null,
   val favourite: Boolean = false,
   val notes: String? = null,
   @SerialName("completion_date") val completionDate: String? = null,
@@ -160,6 +164,8 @@ fun storeLabel(store: String): String =
       "steam" -> "Steam"
       "psn" -> "PlayStation"
       "gw2" -> "Guild Wars 2"
+      "retro" -> "RetroAchievements"
+      "ff14" -> "Lodestone"
       else -> it.replaceFirstChar { c -> c.uppercase() }
     }
   }
@@ -191,6 +197,8 @@ data class GameDetail(
   @SerialName("romm_url") val rommUrl: String? = null,
   @SerialName("romm_platform") val rommPlatform: String? = null,
   val retro: RetroInfo? = null,
+  val history: GameHistory? = null,
+  val trophies: List<TrophySet> = emptyList(),
   @SerialName("igdb_id") val igdbId: Int? = null,
   val name: String,
   @SerialName("release_date") val releaseDate: String? = null,
@@ -768,6 +776,7 @@ data class MonthDetail(
   val games: List<GameCard> = emptyList(),
   val finished: List<GameCard> = emptyList(),
   val sessions: List<PlaySessionOut> = emptyList(),
+  val trophies: List<MonthTrophies> = emptyList(),
   /** El mes anterior y el siguiente que tienen algo. */
   val prev: String? = null,
   val next: String? = null,
@@ -831,3 +840,92 @@ data class RetroInfo(
   val presence: String? = null,
   val url: String? = null,
 )
+
+/** Tu historial con un juego: lo que dan las tiendas, los trofeos y tus sesiones. */
+@Serializable
+data class GameHistory(
+  @SerialName("started_on") val startedOn: String? = null,
+  /** De dónde sale: PlayStation, Steam, «primer logro», «manual»... */
+  @SerialName("started_from") val startedFrom: String? = null,
+  @SerialName("last_on") val lastOn: String? = null,
+  val plays: Int? = null,
+)
+
+/** Trofeos o logros de un juego en un sitio. En counts, conseguidos y totales de cada metal (solo PlayStation). */
+@Serializable
+data class TrophySet(
+  val id: Int,
+  val store: String,
+  val name: String = "",
+  val platform: String? = null,
+  val earned: Int = 0,
+  val total: Int? = null,
+  val counts: Map<String, List<Int>> = emptyMap(),
+  val award: String? = null,
+  @SerialName("last_on") val lastOn: String? = null,
+  val url: String? = null,
+  // Solo al pedir la lista completa
+  val items: List<Trophy> = emptyList(),
+  val error: String? = null,
+)
+
+@Serializable
+data class Trophy(
+  val name: String,
+  val detail: String? = null,
+  val icon: String? = null,
+  /** platinum, gold, silver o bronze. */
+  val type: String? = null,
+  val hidden: Boolean = false,
+  val dlc: Boolean = false,
+  /** Porcentaje de jugadores que lo tienen. */
+  val rarity: Double? = null,
+  val earned: Boolean = false,
+  val day: String? = null,
+)
+
+@Serializable data class MonthTrophies(val game: GameCard, val earned: Int = 0)
+
+@Serializable
+data class TrophySummary(
+  val stores: List<TrophyStore> = emptyList(),
+  val recent: List<RecentTrophy> = emptyList(),
+  /** Juegos de los que aún falta bajar la lista. */
+  val waiting: Int = 0,
+  val error: String? = null,
+)
+
+@Serializable
+data class TrophyStore(
+  val store: String,
+  val earned: Int = 0,
+  val games: Int = 0,
+  val complete: Int = 0,
+  val counts: Map<String, Int> = emptyMap(),
+)
+
+@Serializable
+data class RecentTrophy(
+  @SerialName("game_id") val gameId: Int,
+  val game: String,
+  val name: String,
+  val icon: String? = null,
+  val type: String? = null,
+  val day: String,
+)
+
+/** Terminado del que solo se sabe el año, con el día que sale de tus trofeos. */
+@Serializable data class FinishProposal(val game: GameCard, val day: String, val why: String)
+
+@Serializable data class FinishDatesBody(val accept: List<Int> = emptyList(), val refuse: List<Int> = emptyList())
+
+@Serializable
+data class LatestVersion(
+  val code: Int,
+  val name: String,
+  @SerialName("apk_url") val apkUrl: String? = null,
+  @SerialName("page_url") val pageUrl: String? = null,
+  val notes: String = "",
+)
+
+@Serializable data class VersionOut(val latest: LatestVersion? = null, @SerialName("web_code") val webCode: Int? = null)

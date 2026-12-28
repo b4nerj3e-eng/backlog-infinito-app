@@ -5,6 +5,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
+from . import history
 from .advisor import because
 from .catalog import estimate_hours, own_estimate, remaining_hours
 from .deals import deal_out
@@ -97,6 +98,8 @@ def game_detail(session: Session, game: Game) -> dict:
             "summary": game.summary,
             "romm_url": _romm_url(game.romm_id),
             "retro": _retro(session, game.id),
+            "history": history.game_history(session, game.id, entry),
+            "trophies": history.sets_out(session, game.id),
             "romm_platform": game.romm_platform if game.romm_id else None,
             "storyline": game.storyline,
             "background_url": game.hero_url or game.background_url,
@@ -117,6 +120,8 @@ def game_detail(session: Session, game: Game) -> dict:
                 "hours_played": entry.hours_played,
                 "estimate_hours": own_estimate(game, entry),
                 "estimate_manual": bool(entry.estimate_manual),
+                "duration_goal": entry.duration_goal or "main",
+                "started_on": entry.started_on,
                 "favourite": entry.favourite,
                 "preorder": entry.preorder,
                 "completion_date": entry.completion_date,

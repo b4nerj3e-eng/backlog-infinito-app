@@ -87,6 +87,11 @@ class Prefs {
     store.set("coll_order_$view", "$group|$sort|${if (desc) "1" else "0"}")
   }
 
+  /** Última versión nueva que has dicho que ya verás luego. */
+  var skippedVersion: Int
+    get() = store.get("skipped_version")?.toIntOrNull() ?: 0
+    set(value) = store.set("skipped_version", value.toString())
+
   val configured: Boolean
     get() = serverUrl.isNotBlank() && token.isNotBlank()
 }

@@ -10,9 +10,9 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import backup, deals, notices, stores
+from .. import backup, deals, history, notices, stores, version
 from ..db import get_session
-from ..models import Copy, Game, StoreGame
+from ..models import Copy, Entry, Game, StoreGame, TrophySet
 from ..serialize import game_card, game_detail
 from ..stats import build_stats
 
@@ -227,12 +227,68 @@ def unlink_store_game(game_id: int, session: Session = Depends(get_session)):
     return game_detail(session, game)
 
 
+@router.get("/games/{game_id}/trophies")
+async def game_trophies(game_id: int, session: Session = Depends(get_session)):
+    """Trofeos y logros uno a uno, por sitio."""
+    _game_or_404(session, game_id)
+    return await history.lists_for(session, game_id)
+
+
+@router.delete("/trophies/{set_id}/link")
+def unlink_trophies(set_id: int, session: Session = Depends(get_session)):
+    """«Estos trofeos no son de este juego»."""
+    ts = session.get(TrophySet, set_id)
+    if not ts or not ts.game_id:
+        raise HTTPException(404, "No existe.")
+    game = _game_or_404(session, ts.game_id)
+    history.unlink_set(session, ts)
+    session.commit()
+    return game_detail(session, game)
+
+
+@router.get("/trophies/summary")
+def trophies_summary(session: Session = Depends(get_session)):
+    return history.summary(session)
+
+
+@router.get("/finish-dates")
+def finish_dates(session: Session = Depends(get_session)):
+    """Terminados de los que solo se sabe el año (o nada), con el día que sale de tus trofeos y tiendas."""
+    return [
+        {"game": game_card(session, g, e), "day": day, "why": why} for g, e, day, why in history.finish_proposals(session)
+    ]
+
+
+class FinishDates(BaseModel):
+    accept: list[int] = []
+    refuse: list[int] = []
+
+
+@router.post("/finish-dates")
+def set_finish_dates(body: FinishDates, session: Session = Depends(get_session)):
+    """Pone las fechas propuestas de los juegos aceptados; los rechazados no se vuelven a proponer."""
+    for g, e, day, _ in history.finish_proposals(session):
+        if g.id in body.accept:
+            e.completion_date = day
+            session.add(e)
+    for game_id in body.refuse:
+        history.refuse_finish(session, game_id)
+    session.commit()
+    return finish_dates(session)
+
+
+@router.get("/version")
+async def app_version():
+    """Última versión publicada en GitHub y la de la web que sirve este servidor."""
+    return await version.current()
+
+
 @router.get("/backdrop")
 def backdrop(mode: str = "playing", session: Session = Depends(get_session)):
     """Imagen de fondo para la app: del juego que estás jugando o de uno de tu colección (cambia cada día)."""
     import random
 
-    from ..models import Entry, Game, LaneItem
+    from ..models import LaneItem
     from ..today import active_games
 
     from ..serialize import game_art

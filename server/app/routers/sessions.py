@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from .. import app_settings
+from .. import app_settings, history
 from .. import sessions as ps
 from ..catalog import only_year_known
 from ..db import get_session
@@ -156,7 +156,13 @@ def month_detail(month: str, session: Session = Depends(get_session)):
         raise HTTPException(422, "El mes va como 2026-12.")
     played = session.exec(select(PlaySession).where(PlaySession.confirmed == True)).all()  # noqa: E712
     finished = _finished(session)
+    trophies: dict[int, int] = defaultdict(int)
     known = {s.day.isoformat()[:7] for s in played}
+    for gid, days in history.trophies_by_day(session):
+        for day, n in days.items():
+            known.add(day[:7])
+            if day[:7] == month:
+                trophies[gid] += n
     known |= {e.completion_date.isoformat()[:7] for _, e in finished if not only_year_known(e.completion_date)}
     rows = sorted((s for s in played if s.day.isoformat()[:7] == month), key=lambda s: (s.day, s.id), reverse=True)
     minutes = defaultdict(int)
@@ -177,6 +183,12 @@ def month_detail(month: str, session: Session = Depends(get_session)):
         "games": games,
         "finished": [game_card(session, g, e) for g, e in done],
         "sessions": [ps.session_out(session, s) for s in rows],
+        # Con trofeos o logros ese mes: se jugó aunque no haya sesiones apuntadas
+        "trophies": [
+            {"game": game_card(session, g), "earned": n}
+            for g, n in ((session.get(Game, gid), n) for gid, n in sorted(trophies.items(), key=lambda kv: -kv[1]))
+            if g
+        ],
         "prev": max((m for m in known if m < month), default=None),
         "next": min((m for m in known if m > month), default=None),
         # En diciembre: terminados ese año de los que no se sabe el mes

@@ -455,6 +455,9 @@ class EntryPatch(BaseModel):
     add_hours: Optional[float] = None
     estimate_hours: Optional[float] = None
     clear_estimate: bool = False
+    # Qué duración cuenta: historia, historia + extras o completarlo todo
+    duration_goal: Optional[Literal["main", "extra", "complete"]] = None
+    started_on: Optional[date] = None  # null = la que salga de las tiendas
     completion_date: Optional[date] = None
     notes: Optional[str] = None
     rating: Optional[int] = Field(default=None, ge=1, le=10)
@@ -487,6 +490,7 @@ def patch_entry(game_id: int, body: EntryPatch, session: Session = Depends(get_s
         "priority",
         "hours_played",
         "estimate_hours",
+        "started_on",
         "completion_date",
         "notes",
         "rating",
@@ -502,6 +506,12 @@ def patch_entry(game_id: int, body: EntryPatch, session: Session = Depends(get_s
         entry.subgenre_id = None
     if "estimate_hours" in data:
         entry.estimate_manual = body.estimate_hours is not None
+    if body.duration_goal:
+        entry.duration_goal = None if body.duration_goal == "main" else body.duration_goal
+        if "estimate_hours" not in data:
+            # Elegir una de HowLongToBeat sustituye a la que hubieras escrito
+            entry.estimate_hours = None if entry.estimate_manual else entry.estimate_hours
+            entry.estimate_manual = None
     if body.clear_estimate:
         entry.estimate_hours = None
         entry.estimate_manual = None

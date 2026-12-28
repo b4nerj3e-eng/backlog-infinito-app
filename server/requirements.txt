@@ -5,3 +5,4 @@ httpx==0.29.0
 openpyxl==3.1.5
 python-multipart>=0.0.20
 howlongtobeatpy==1.0.25
+tzdata
