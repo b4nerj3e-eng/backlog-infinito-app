@@ -82,6 +82,7 @@ fun FilteredGamesScreen(filter: GameFilter, onBack: () -> Unit) {
               GameTile(
                 card,
                 selected = card.id in selection.ids,
+                place = if (filter.year != null) finishedMonth(card.completionDate) else null,
                 onLongClick = { selection.toggle(card.id) },
               ) { if (selection.active) selection.toggle(card.id) else app.openGame(card.id) }
             }

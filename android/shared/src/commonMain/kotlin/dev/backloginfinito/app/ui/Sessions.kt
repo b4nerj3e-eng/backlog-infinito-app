@@ -3,6 +3,7 @@ package dev.backloginfinito.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -37,10 +40,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.backloginfinito.app.data.GameCard
 import dev.backloginfinito.app.data.PlaySessionOut
 import dev.backloginfinito.app.data.SessionBody
 
@@ -197,29 +205,77 @@ fun SessionsStatsCard() {
   val data = rememberLoad(cache = "sessions-summary") { app.api.sessionsSummary() }
   val s = data.value ?: return
   if (s.weeks.all { it.hours == 0.0 }) return
-  StatCard("Sesiones", "Horas por semana (últimas 12)") {
+  var picked by remember { mutableStateOf<String?>(null) } // lunes de la semana tocada
+  var hovered by remember { mutableStateOf<Int?>(null) }
+  StatCard("Sesiones", "Horas por semana (últimas 12). Toca una barra para ver a qué jugaste") {
     val max = s.weeks.maxOf { it.hours }.coerceAtLeast(0.1)
+    val week = s.weeks.firstOrNull { it.start == picked }
+    val shown = hovered?.let { s.weeks.getOrNull(it) } ?: week ?: s.weeks.last()
     val bar = Palette.accent
     val grid = Palette.outline
-    Canvas(Modifier.fillMaxWidth().height(110.dp)) {
+    val quiet = bar.copy(alpha = 0.45f)
+    Canvas(
+      Modifier.fillMaxWidth()
+        .height(110.dp)
+        .pointerInput(s.weeks) {
+          // Con ratón, pasar por encima enseña la semana y sus horas
+          awaitPointerEventScope {
+            while (true) {
+              val event = awaitPointerEvent()
+              val change = event.changes.first()
+              if (change.type != PointerType.Mouse) continue
+              hovered =
+                if (event.type == PointerEventType.Exit) null
+                else (change.position.x / (size.width.toFloat() / s.weeks.size)).toInt().coerceIn(0, s.weeks.lastIndex)
+            }
+          }
+        }
+        .pointerInput(s.weeks) {
+          detectTapGestures { pos ->
+            val w = s.weeks[(pos.x / (size.width.toFloat() / s.weeks.size)).toInt().coerceIn(0, s.weeks.lastIndex)]
+            picked = w.start.takeIf { it != picked && w.hours > 0 }
+          }
+        }
+    ) {
       val step = size.width / s.weeks.size
       drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1f)
       s.weeks.forEachIndexed { i, w ->
         val h = (size.height * (w.hours / max)).toFloat()
-        drawRect(bar, topLeft = Offset(i * step + step * 0.18f, size.height - h), size = Size(step * 0.64f, h))
+        val lit = if (hovered != null) i == hovered || w.start == picked else picked == null || w.start == picked
+        drawRect(if (lit) bar else quiet, topLeft = Offset(i * step + step * 0.18f, size.height - h), size = Size(step * 0.64f, h))
       }
     }
     Row {
       Text(fmtDate(s.weeks.first().start), color = Palette.textQuiet, fontSize = 11.sp, modifier = Modifier.weight(1f))
-      Text("esta semana: ${fmtHours(s.weeks.last().hours)}", color = Palette.textMuted, fontSize = 11.sp)
+      Text(
+        (if (shown == s.weeks.last()) "esta semana" else "semana del ${fmtDayMonth(shown.start)}") + ": ${fmtHours(shown.hours)}",
+        color = Palette.text,
+        fontSize = 12.5.sp,
+      )
     }
     s.pace.real?.let {
       Text("Tu media de las últimas 4 semanas: ${fmtHours(it)} al día.", color = Palette.textMuted, fontSize = 12.sp)
     }
-    if (s.topGames.isNotEmpty()) {
-      Text("Último mes", color = Palette.textQuiet, fontSize = 12.sp)
-      val top = s.topGames.maxOf { it.hours }.coerceAtLeast(0.1)
-      s.topGames.forEach { g ->
+    val games = week?.games ?: s.topGames
+    if (games.isNotEmpty()) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          if (week == null) "Último mes" else "Semana del ${fmtDayMonth(week.start)}",
+          color = Palette.textMuted,
+          fontSize = 13.sp,
+          modifier = Modifier.weight(1f),
+        )
+        if (week != null) {
+          Text(
+            "Ver el último mes",
+            color = Palette.accent,
+            fontSize = 13.sp,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { picked = null }.padding(4.dp),
+          )
+        }
+      }
+      val top = games.maxOf { it.hours }.coerceAtLeast(0.1)
+      games.forEach { g ->
         BarRow(g.name, (g.hours / top).toFloat(), chipColor(g.name), fmtHours(g.hours), onClick = { app.openGame(g.gameId) })
       }
     }
@@ -274,12 +330,15 @@ fun YearsCard() {
         SoftChip(selected = covers, onClick = { covers = true; app.prefs.yearCovers = true }, label = { Text("Carátulas") })
         SoftChip(selected = !covers, onClick = { covers = false; app.prefs.yearCovers = false }, label = { Text("Lista") })
       }
+      var order by remember { mutableStateOf(app.prefs.yearSort) }
+      YearSortChips(order) { order = it; app.prefs.yearSort = it }
+      val games = remember(d, order) { sortFinished(d.games, order) }
       if (covers) {
         // Siempre a todo el ancho: 3 columnas en el móvil y más si caben
         BoxWithConstraints(Modifier.fillMaxWidth()) {
           val cols = ((maxWidth + 10.dp) / 130.dp).toInt().coerceAtLeast(3)
           Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            d.games.chunked(cols).forEach { row ->
+            games.chunked(cols).forEach { row ->
               Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { g ->
                   Column(
@@ -288,7 +347,8 @@ fun YearsCard() {
                   ) {
                     Cover(g.coverUrl, g.name, Modifier.fillMaxWidth().aspectRatio(3f / 4f), corner = 12.dp, showName = false)
                     Text(g.name, fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    g.myRating?.let { Text("$it/10", color = Palette.textMuted, fontSize = 12.sp, lineHeight = 15.sp) }
+                    val line = listOfNotNull(finishedMonth(g.completionDate), g.myRating?.let { "$it/10" }).joinToString(" · ")
+                    if (line.isNotEmpty()) Text(line, color = Palette.textMuted, fontSize = 12.sp, lineHeight = 15.sp)
                   }
                 }
                 repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
@@ -297,7 +357,7 @@ fun YearsCard() {
           }
         }
       } else Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        d.games.forEach { g ->
+        games.forEach { g ->
           Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { app.openGame(g.id) }.padding(vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -305,12 +365,56 @@ fun YearsCard() {
           ) {
             Cover(g.coverUrl, g.name, Modifier.width(26.dp).height(35.dp), corner = 4.dp, showName = false)
             Text(g.name, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            g.myRating?.let { Text("$it/10", color = Palette.textMuted, fontSize = 12.sp) }
+            // Columnas de ancho fijo, para que mes y nota queden alineados
+            Text(finishedMonth(g.completionDate).orEmpty(), fontSize = 12.5.sp, modifier = Modifier.width(28.dp))
+            Text(g.myRating?.let { "$it/10" }.orEmpty(), color = Palette.textMuted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
           }
         }
       }
     }
   }
+}
+
+private val yearSorts = listOf("date" to "Fecha", "rating" to "Nota", "name" to "Nombre")
+
+/** Orden de los terminados del año: "date", "rating" o "name", con "-" delante si va al revés. Tocar el elegido le da la vuelta. */
+@Composable
+private fun YearSortChips(order: String, onChange: (String) -> Unit) {
+  val key = order.removePrefix("-")
+  val desc = order.startsWith("-")
+  Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    yearSorts.forEach { (k, label) ->
+      val selected = k == key
+      SoftChip(
+        selected = selected,
+        onClick = { onChange(if (selected) (if (desc) k else "-$k") else if (k == "rating") "-$k" else k) },
+        label = { Text(label, maxLines = 1, softWrap = false) },
+        leadingIcon =
+          if (selected) {
+            { Icon(if (desc) Icons.Outlined.ArrowDownward else Icons.Outlined.ArrowUpward, if (desc) "De mayor a menor" else "De menor a mayor", tint = Palette.background, modifier = Modifier.size(16.dp)) }
+          } else null,
+      )
+    }
+  }
+}
+
+/** Los que no tienen el dato (mes o nota) van siempre al final. */
+private fun sortFinished(games: List<GameCard>, order: String): List<GameCard> {
+  val desc = order.startsWith("-")
+  val byName = games.sortedBy { it.name.lowercase() }
+  val (known, unknown) =
+    when (order.removePrefix("-")) {
+      "rating" -> byName.partition { it.myRating != null }
+      "name" -> byName to emptyList()
+      else -> byName.partition { finishedMonth(it.completionDate) != null }
+    }
+  val sorted =
+    when (order.removePrefix("-")) {
+      "rating" -> if (desc) known.sortedByDescending { it.myRating } else known.sortedBy { it.myRating }
+      "name" -> if (desc) known.reversed() else known
+      else -> if (desc) known.sortedByDescending { it.completionDate } else known.sortedBy { it.completionDate }
+    }
+  return sorted + unknown
 }
 
 /** Repaso de la Reserva: lo que lleva medio año parado. */

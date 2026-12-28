@@ -84,6 +84,9 @@ def init_db() -> None:
         from .subgenre_guess import prune_subgenres
 
         prune_subgenres(session)
+        from .metadata.hltb import retry_not_found
+
+        retry_not_found(session)
         from .stores import fill_platforms_from_stores
 
         if fill_platforms_from_stores(session):

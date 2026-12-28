@@ -166,6 +166,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
   var coverSheet by remember { mutableStateOf(false) }
   var rematchSheet by remember { mutableStateOf(false) }
   var moreMenu by remember { mutableStateOf(false) }
+  var storeSheet by remember { mutableStateOf(false) }
   var sessionDialog by remember { mutableStateOf(false) }
   var sessionsVersion by remember { mutableStateOf(0) }
   var finishDialog by remember { mutableStateOf(false) }
@@ -234,6 +235,18 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
                 app.run { onChange(app.api.refreshGame(game.id)); app.toast("Datos actualizados") }
               },
             )
+            val linked = game.entry?.storePlaytime
+            if (linked != null) {
+              DropdownMenuItem(
+                text = { Text("Las horas de ${storeLabel(linked.store)} no son de este juego") },
+                onClick = {
+                  moreMenu = false
+                  app.run { onChange(app.api.unlinkStore(game.id)); app.changed(); app.toast("Enlace quitado") }
+                },
+              )
+            } else if (game.inCollection) {
+              DropdownMenuItem(text = { Text("Coger las horas de PlayStation o Steam") }, onClick = { moreMenu = false; storeSheet = true })
+            }
             DropdownMenuItem(
               text = { Text("¿No es este juego? Corregir en IGDB") },
               onClick = { moreMenu = false; rematchSheet = true },
@@ -295,10 +308,16 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
       Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val played = game.entry?.hoursPlayed ?: 0.0
         val total = game.estimateHours
+        val over = game.status in listOf("terminado", "completado", "abandonado")
         Row(verticalAlignment = Alignment.CenterVertically) {
           Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { estimateDialog = true }, verticalAlignment = Alignment.Bottom) {
-            Text(fmtHours(game.remainingHours), fontWeight = FontWeight.Bold, fontSize = 30.sp)
-            Text(" por jugar", color = Color(0xFFD0D3D9), fontSize = 16.sp, modifier = Modifier.padding(bottom = 4.dp))
+            // Lo que ya no vas a jugar no tiene horas por jugar: cuentan las que le echaste
+            Text(
+              if (!over) fmtHours(game.remainingHours) else if (played > 0) fmtHours(played) else "Sin horas",
+              fontWeight = FontWeight.Bold,
+              fontSize = 30.sp,
+            )
+            Text(if (!over) " por jugar" else if (played > 0) " jugadas" else " apuntadas", color = Color(0xFFD0D3D9), fontSize = 16.sp, modifier = Modifier.padding(bottom = 4.dp))
           }
           Box {
             Text(
@@ -316,14 +335,23 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
             }
           }
         }
-        ProgressLine(if (total != null && total > 0) (played / total).toFloat().coerceIn(0f, 1f) else 0f, laneColor)
+        ProgressLine(if (game.status == "terminado" || game.status == "completado") 1f else if (total != null && total > 0) (played / total).toFloat().coerceIn(0f, 1f) else 0f, laneColor)
         Text(
-          "${fmtHours(played)} de ${fmtHours(total)}" + durationSource(game) +
+          (if (over) (if (total != null) "Suele durar ${fmtHours(total)}" else "Sin duración conocida") else "${fmtHours(played)} de ${fmtHours(total)}") + durationSource(game) +
             (game.entry?.storePlaytime?.takeIf { game.entry?.playtimeSource == "auto" }?.let { " · sincronizado con ${storeLabel(it.store)}" } ?: ""),
           color = Palette.textMuted,
           fontSize = 13.sp,
           modifier = Modifier.clickable { estimateDialog = true },
         )
+        if (over && played == 0.0 && game.inCollection) {
+          Text(
+            "Buscar sus horas en PlayStation o Steam",
+            color = laneColor,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { storeSheet = true }.padding(vertical = 4.dp),
+          )
+        }
         // Dos acciones a la vista: apuntar lo jugado y terminar (o añadir). Editar está en el lápiz de arriba.
         val lane = game.lane
         val finished = game.status == "terminado" || game.status == "completado"
@@ -589,6 +617,9 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
   }
   if (coverSheet) {
     CoverPickerSheet(game, onDismiss = { coverSheet = false }, onSaved = onChange)
+  }
+  if (storeSheet) {
+    StoreLinkSheet(game.id, game.name, onDismiss = { storeSheet = false }, onLinked = onChange)
   }
   if (sessionDialog) {
     LogSessionDialog(

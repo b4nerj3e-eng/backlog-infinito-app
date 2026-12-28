@@ -24,6 +24,7 @@ data class GameCard(
   @SerialName("cover_url") val coverUrl: String? = null,
   @SerialName("hltb_main") val hltbMain: Double? = null,
   @SerialName("estimate_hours") val estimateHours: Double? = null,
+  @SerialName("completion_date") val completionDate: String? = null,
   @SerialName("remaining_hours") val remainingHours: Double? = null,
   val status: String? = null,
   @SerialName("in_collection") val inCollection: Boolean = false,
@@ -681,6 +682,7 @@ data class IntegrationsBody(
 
 
 /** Lista de juegos filtrada que se abre al tocar un subgénero, una plataforma, un año… */
+@Serializable
 data class GameFilter(
   val title: String,
   val view: String = "collection",
@@ -731,7 +733,7 @@ data class SessionBody(
   @SerialName("plan_step") val planStep: Boolean = false,
 )
 
-@Serializable data class WeekHours(val start: String, val hours: Double)
+@Serializable data class WeekHours(val start: String, val hours: Double, val games: List<GameHours> = emptyList())
 @Serializable data class MonthHours(val month: String, val hours: Double)
 @Serializable data class GameHours(@SerialName("game_id") val gameId: Int, val name: String, val hours: Double)
 @Serializable data class Pace(val mode: String = "fixed", val fixed: Double = 2.0, val real: Double? = null)
@@ -756,6 +758,27 @@ data class YearSummary(
   @SerialName("avg_rating") val avgRating: Double? = null,
   @SerialName("top_subgenres") val topSubgenres: List<LabelCount> = emptyList(),
 )
+
+/** Un mes del historial. En [games], hoursPlayed son las horas de ese mes. */
+@Serializable
+data class MonthDetail(
+  val month: String,
+  val hours: Double = 0.0,
+  val days: Int = 0,
+  val games: List<GameCard> = emptyList(),
+  val finished: List<GameCard> = emptyList(),
+  val sessions: List<PlaySessionOut> = emptyList(),
+  /** El mes anterior y el siguiente que tienen algo. */
+  val prev: String? = null,
+  val next: String? = null,
+  @SerialName("year_only") val yearOnly: Int = 0,
+)
+
+/** Un juego de Steam o PlayStation con horas, sin enlazar todavía. */
+@Serializable data class StoreHours(val id: Int, val store: String, val name: String, val platform: String? = null, val hours: Double = 0.0)
+
+/** «¿Es este?»: un juego tuyo sin horas y el de la tienda que podría ser. */
+@Serializable data class StoreProposal(val game: GameCard, val store: StoreHours)
 
 @Serializable data class Longest(val name: String, val hours: Double? = null)
 

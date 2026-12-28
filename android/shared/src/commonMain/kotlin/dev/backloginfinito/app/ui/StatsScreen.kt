@@ -75,7 +75,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statsContent(s: Stats
   item { Totals(s) }
   item { ReleasesCard() }
   item { SessionsStatsCard() }
+  item { MonthCard() }
   item { YearsCard() }
+  item { StoreProposalsCard() }
   item { ReservaReviewCard() }
   if (s.evolution.any { it.backlog > 0 }) {
     item {

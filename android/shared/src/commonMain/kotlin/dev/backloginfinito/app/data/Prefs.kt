@@ -49,6 +49,11 @@ class Prefs {
     get() = store.get("year_covers") != "0"
     set(value) = store.set("year_covers", if (value) "1" else "0")
 
+  /** Orden de «Tu año en juegos»: "date", "rating" o "name", con "-" delante si va al revés. */
+  var yearSort: String
+    get() = store.get("year_sort") ?: "date"
+    set(value) = store.set("year_sort", value)
+
   /** Lo mismo en el móvil (por defecto, 3 columnas). */
   var coverSizeMobile: Float
     get() = store.get("cover_size_mobile")?.toFloatOrNull() ?: 105f

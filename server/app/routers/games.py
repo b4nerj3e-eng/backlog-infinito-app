@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from ..catalog import duration_gaps, estimate_hours, find_game, get_or_create_entry, get_or_create_game, hidden_game_ids, remaining_hours, touch
+from ..catalog import duration_gaps, estimate_hours, find_game, get_or_create_entry, get_or_create_game, hidden_game_ids, only_year_known, remaining_hours, touch
 from ..db import get_session
 from ..metadata.jobs import enrich_in_background, get_service
 from ..models import Copy, Entry, Game, GameList, Lane, LaneItem, ListItem, Status, Subgenre
@@ -210,7 +210,8 @@ def list_games(
             main = next((c for c in copies if c.kind == "principal"), None) or (copies[0] if copies else None)
             if not _mismatch(game, main):
                 continue
-        if month and not (entry and entry.completion_date and entry.completion_date.isoformat()[:7] == month):
+        done_on = entry.completion_date if entry else None
+        if month and not (done_on and done_on.isoformat()[:7] == month and not only_year_known(done_on)):
             continue
         if q and not _name_matches(card["name"], q):
             continue

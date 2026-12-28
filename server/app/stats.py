@@ -6,7 +6,7 @@ from datetime import date
 
 from sqlmodel import Session, select
 
-from .catalog import DURATION_GAPS, duration_gaps, hidden_game_ids, remaining_hours
+from .catalog import DURATION_GAPS, duration_gaps, hidden_game_ids, only_year_known, remaining_hours
 from .models import Copy, Entry, Game, Status, Subgenre
 
 FINISHED = {Status.terminado, Status.completado}
@@ -90,7 +90,9 @@ def build_stats(session: Session, today: date | None = None, months: int = 24) -
             1 for e in owned if e.status in FINISHED | {Status.abandonado} and e.completion_date and e.completion_date < end
         )
         finished_month = sum(
-            1 for e in finished if e.completion_date and e.completion_date.year == y and e.completion_date.month == m
+            1
+            for e in finished
+            if e.completion_date and (e.completion_date.year, e.completion_date.month) == (y, m) and not only_year_known(e.completion_date)
         )
         evolution.append({"month": f"{y}-{m:02d}", "backlog": max(added - closed, 0), "finished": finished_month})
 

@@ -7,6 +7,7 @@ import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.js.Js
 import kotlinx.browser.document
 import kotlinx.browser.localStorage
+import kotlinx.browser.sessionStorage
 import kotlinx.browser.window
 import org.khronos.webgl.ArrayBuffer
 import org.khronos.webgl.Int8Array
@@ -44,11 +45,20 @@ actual fun suggestedServerUrl(): String {
   return base.trimEnd('/')
 }
 
+actual var savedPlace: String?
+  get() = sessionStorage.getItem("bi_place")
+  set(value) = if (value == null) sessionStorage.removeItem("bi_place") else sessionStorage.setItem("bi_place", value)
+
 @Composable actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {}
+
+private fun historyDepth(): Int = js("(typeof history.state === 'number' ? history.state : 0)")
+
+private fun pushHistory(depth: Int): Unit = js("history.pushState(depth, '')")
 
 /** Entradas que hemos metido en el historial del navegador y cuántos «atrás» provocados por la app hay que ignorar. */
 private object WebHistory {
-  var pushed = 0
+  // Cada entrada guarda su profundidad: al recargar, las que ya había siguen valiendo
+  var pushed = historyDepth()
   var ignore = 0
   var onBack: () -> Unit = {}
   var listening = false
@@ -74,8 +84,8 @@ actual fun BrowserHistorySync(depth: Int, onBack: () -> Unit) {
   androidx.compose.runtime.LaunchedEffect(depth) {
     when {
       depth > WebHistory.pushed -> repeat(depth - WebHistory.pushed) {
-        window.history.pushState(null, "", null)
         WebHistory.pushed++
+        pushHistory(WebHistory.pushed)
       }
       depth < WebHistory.pushed -> {
         // Se volvió atrás con los botones de la app: se quitan del historial las entradas que sobran.

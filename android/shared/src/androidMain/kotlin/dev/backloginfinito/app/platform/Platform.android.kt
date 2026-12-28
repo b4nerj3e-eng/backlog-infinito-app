@@ -42,6 +42,10 @@ actual val isWeb: Boolean = false
 
 actual fun localToday(): String = java.time.LocalDate.now().toString()
 
+actual var savedPlace: String?
+  get() = null
+  set(value) {}
+
 actual fun suggestedServerUrl(): String = "https://"
 
 @Composable

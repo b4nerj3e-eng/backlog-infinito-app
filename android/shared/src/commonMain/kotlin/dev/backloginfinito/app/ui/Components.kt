@@ -88,6 +88,9 @@ fun fmtDate(iso: String?): String = parseIso(iso)?.let { (y, m, d) -> "$d ${shor
 
 fun fmtDayMonth(iso: String?): String = parseIso(iso)?.let { (_, m, d) -> "$d ${shortMonths[m - 1]}" } ?: "—"
 
+/** Mes en que se terminó («mar»), o null si solo se sabe el año: esos se guardan como 31 de diciembre. */
+fun finishedMonth(iso: String?): String? = parseIso(iso)?.takeIf { (_, m, d) -> !(m == 12 && d == 31) }?.let { (_, m, _) -> shortMonths[m - 1] }
+
 fun fmtMonthYear(iso: String?): String = parseIso(iso)?.let { (y, m, _) -> "${shortMonths[m - 1]} $y" } ?: "—"
 
 /** Número con [decimals] decimales y coma decimal, al estilo español. */

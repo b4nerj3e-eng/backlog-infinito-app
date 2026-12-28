@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
@@ -12,6 +13,7 @@ from sqlmodel import Session, select
 
 from .. import app_settings
 from .. import sessions as ps
+from ..catalog import only_year_known
 from ..db import get_session
 from ..models import Entry, Game, GameList, ListItem, PlaySession, Status, Subgenre
 from ..serialize import game_card
@@ -141,6 +143,44 @@ def year_detail(year: int, session: Session = Depends(get_session)):
         "games": [game_card(session, g, e) for g, e in rows],
         "best": [g.name for g, e in rows if best and e.rating == best],
         "longest": {"name": longest[0].name, "hours": longest[1].hours_played} if longest and longest[1].hours_played else None,
+    }
+
+
+# --- Mes a mes ---
+
+
+@router.get("/months/{month}")
+def month_detail(month: str, session: Session = Depends(get_session)):
+    """Lo jugado y lo terminado en un mes ("2026-12"), sin límite hacia atrás, y los meses con algo a cada lado."""
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        raise HTTPException(422, "El mes va como 2026-12.")
+    played = session.exec(select(PlaySession).where(PlaySession.confirmed == True)).all()  # noqa: E712
+    finished = _finished(session)
+    known = {s.day.isoformat()[:7] for s in played}
+    known |= {e.completion_date.isoformat()[:7] for _, e in finished if not only_year_known(e.completion_date)}
+    rows = sorted((s for s in played if s.day.isoformat()[:7] == month), key=lambda s: (s.day, s.id), reverse=True)
+    minutes = defaultdict(int)
+    for s in rows:
+        minutes[s.game_id] += s.minutes
+    done = [(g, e) for g, e in finished if e.completion_date.isoformat()[:7] == month and not only_year_known(e.completion_date)]
+    done.sort(key=lambda ge: (ge[1].completion_date, ge[0].name.lower()))
+    year = int(month[:4])
+    games = []
+    for gid, mins in sorted(minutes.items(), key=lambda kv: -kv[1]):
+        game = session.get(Game, gid)
+        if game:
+            games.append({**game_card(session, game), "hours_played": round(mins / 60, 1)})
+    return {
+        "month": month,
+        "hours": round(sum(minutes.values()) / 60, 1),
+        "days": len({s.day for s in rows}),
+        "games": games,
+        "finished": [game_card(session, g, e) for g, e in done],
+        "sessions": [ps.session_out(session, s) for s in rows],
+        "prev": max((m for m in known if m < month), default=None),
+        "next": min((m for m in known if m > month), default=None),
+        # En diciembre: terminados ese año de los que no se sabe el mes
+        "year_only": sum(1 for _, e in finished if month[5:] == "12" and e.completion_date.year == year and only_year_known(e.completion_date)),
     }
 
 

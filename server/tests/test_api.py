@@ -1202,3 +1202,103 @@ def test_duration_comes_from_hltb_and_gaps_are_listed(client):
     assert gap("none") == []
     client.patch(f"/api/games/{ids['Con HLTB']}/entry", json={"clear_estimate": True})
     assert hours("Con HLTB") == (30, None, False)
+
+
+def _with_stores(client, psn_games, steam_games=()):
+    from app import stores
+
+    async def psn():
+        return [{"store_id": n, "name": n, "minutes": m, "platform": p} for n, m, p in psn_games]
+
+    async def steam():
+        return [{"store_id": n, "name": n, "minutes": m} for n, m in steam_games]
+
+    stores.set_psn_fetcher(psn)
+    stores.set_fetcher(steam)
+    try:
+        client.post("/api/stores/sync")
+    finally:
+        stores.set_psn_fetcher(None)
+        stores.set_fetcher(None)
+
+
+def _done(client, name, platform=None, **entry):
+    gid = client.post("/api/games", json={"name": name, "platform": platform}).json()["id"]
+    client.patch(f"/api/games/{gid}/entry", json={"status": "terminado", **entry})
+    return gid
+
+
+def test_finished_games_take_store_hours_with_almost_the_same_name(client):
+    ids = {
+        "Tomb Raider": _done(client, "Tomb Raider", "PS4"),
+        "Marvel Midnight Suns": _done(client, "Marvel Midnight Suns", "PS5"),
+        "God of War": _done(client, "God of War", "PS4"),
+        "Dead Space": _done(client, "Dead Space", "Xbox 360"),
+        "Final Fantasy VII": _done(client, "Final Fantasy VII", "PS4"),
+    }
+    _with_stores(
+        client,
+        [
+            ("Tomb Raider: Definitive Edition", 900, "PS4"),
+            ("Marvel's Midnight Suns", 3000, "PS5"),
+            ("God of War™", 1500, "PS4"),
+            ("Dead Space Digital Deluxe Edition", 600, "PS5"),  # lo terminó en otra consola
+            ("FINAL FANTASY VII REMAKE", 2400, "PS4"),  # otro juego
+        ],
+    )
+
+    def hours(name):
+        return client.get(f"/api/games/{ids[name]}").json()["entry"]["hours_played"]
+
+    assert [hours(n) for n in ids] == [15, 50, 25, 0, 0]
+    # Las dudas no se enlazan solas: se preguntan
+    ask = {p["game"]["name"]: p for p in client.get("/api/stores/proposals").json()}
+    assert set(ask) == {"Dead Space", "Final Fantasy VII"}
+    remake = ask["Final Fantasy VII"]
+    client.post(f"/api/stores/{remake['store']['id']}/not-same", json={"game_id": ids["Final Fantasy VII"]})
+    assert [p["game"]["name"] for p in client.get("/api/stores/proposals").json()] == ["Dead Space"]
+    # Enlazar a mano da las horas sin inventar una sesión de hoy, y se puede deshacer
+    sid = client.get(f"/api/games/{ids['Dead Space']}/store-options").json()[0]["id"]
+    assert client.put(f"/api/stores/{sid}/link", json={"game_id": ids["Dead Space"]}).json()["entry"]["hours_played"] == 10
+    assert client.get("/api/sessions/pending").json() == []
+    out = client.delete(f"/api/games/{ids['Dead Space']}/store-link").json()
+    assert out["entry"]["hours_played"] == 0 and out["entry"]["store_playtime"] is None
+
+
+def test_unlinked_games_stay_unlinked_and_manual_hours_are_kept(client):
+    gid = _done(client, "Alan Wake 2", hours_played=30)
+    games = [("Alan Wake 2 Deluxe Edition", 600, "PS5")]
+    _with_stores(client, games)
+    assert client.get(f"/api/games/{gid}").json()["entry"]["hours_played"] == 30
+    client.delete(f"/api/games/{gid}/store-link")
+    _with_stores(client, games)
+    entry = client.get(f"/api/games/{gid}").json()["entry"]
+    assert entry["store_playtime"] is None and entry["hours_played"] == 30
+
+
+def test_months_go_back_without_limit(client):
+    a, b = _done(client, "A", completion_date="2019-03-10"), _done(client, "B", completion_date="2025-12-31")
+    client.post("/api/sessions", json={"game_id": a, "minutes": 90, "day": "2026-11-02"})
+    client.post("/api/sessions", json={"game_id": a, "minutes": 30, "day": "2026-11-05"})
+    client.post("/api/sessions", json={"game_id": b, "minutes": 60, "day": "2026-11-05"})
+    nov = client.get("/api/months/2026-11").json()
+    assert nov["hours"] == 3 and nov["days"] == 2 and nov["finished"] == []
+    assert [(g["name"], g["hours_played"]) for g in nov["games"]] == [("A", 2), ("B", 1)]
+    assert nov["prev"] == "2019-03" and nov["next"] is None
+    old = client.get("/api/months/2019-03").json()
+    assert [g["name"] for g in old["finished"]] == ["A"] and old["next"] == "2026-11"
+    # Si solo se sabe el año, no cuenta como diciembre
+    dec = client.get("/api/months/2025-12").json()
+    assert dec["finished"] == [] and dec["year_only"] == 1
+    assert client.get("/api/games", params={"view": "done", "month": "2025-12"}).json()["count"] == 0
+    assert client.get("/api/months/hola").status_code == 422
+
+
+def test_each_week_says_what_was_played(client):
+    a = client.post("/api/games", json={"name": "A"}).json()["id"]
+    b = client.post("/api/games", json={"name": "B"}).json()["id"]
+    for gid, minutes, day in ((a, 60, "2026-12-14"), (b, 120, "2026-12-20"), (a, 30, "2026-12-21")):
+        client.post("/api/sessions", json={"game_id": gid, "minutes": minutes, "day": day})
+    weeks = client.get("/api/sessions/summary", params={"today": "2026-12-28"}).json()["weeks"]
+    by_start = {w["start"]: [(g["name"], g["hours"]) for g in w["games"]] for w in weeks}
+    assert by_start["2026-12-14"] == [("B", 2), ("A", 1)] and by_start["2026-12-21"] == [("A", 0.5)] and by_start["2026-12-28"] == []
