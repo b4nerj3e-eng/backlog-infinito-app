@@ -68,6 +68,20 @@ fun epochDay(iso: String?): Long? {
   return era * 146097L + doe - 719468L
 }
 
+/** Lo contrario de [epochDay]: la fecha ISO de un número de días desde 1970-01-01. */
+fun isoFromEpochDay(days: Long): String {
+  val z = days + 719468L
+  val era = z.floorDiv(146097L)
+  val doe = z - era * 146097L
+  val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+  val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+  val mp = (5 * doy + 2) / 153
+  val d = doy - (153 * mp + 2) / 5 + 1
+  val m = if (mp < 10) mp + 3 else mp - 9
+  val y = yoe + era * 400 + (if (m <= 2) 1 else 0)
+  return "$y-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}"
+}
+
 fun shortMonth(month: Int): String = shortMonths[(month - 1).coerceIn(0, 11)]
 
 fun fmtDate(iso: String?): String = parseIso(iso)?.let { (y, m, d) -> "$d ${shortMonths[m - 1]} $y" } ?: "—"
@@ -310,6 +324,5 @@ fun statusLabel(status: String?): String =
     else -> "Sin estado"
   }
 
-/** Fecha de hoy (UTC) como "2026-12-16". */
-@OptIn(kotlin.time.ExperimentalTime::class)
-fun todayIso(): String = kotlin.time.Clock.System.now().toString().take(10)
+/** Fecha de hoy, en la hora del aparato, como "2026-12-16". */
+fun todayIso(): String = dev.backloginfinito.app.platform.localToday()

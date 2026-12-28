@@ -257,7 +257,7 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
           }
         }
         Text(
-          "Empiezan los marcados «Jugando ahora»; el resto de carriles espera su turno y, al terminar uno, sigue el carril que lleva más tiempo esperando.",
+          "Empiezan los marcados «Jugando ahora»; el resto de carriles espera su turno y, al terminar uno, entra el juego que mejor encaja.",
           color = Palette.textQuiet,
           fontSize = 12.sp,
         )
@@ -536,7 +536,8 @@ private fun OnlineGamesCard() {
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
       listOf("pc" to "PC", "ps" to "PlayStation", "xbox" to "Xbox", "switch" to "Switch").forEach { (key, label) ->
         SoftChip(selected = wfPlatform == key, onClick = { wfPlatform = key }, label = { Text(label) })
       }

@@ -20,6 +20,9 @@ expect fun createHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient
 /** true en la versión web (navegador). */
 expect val isWeb: Boolean
 
+/** Hoy en la hora del aparato: "2026-12-16". */
+expect fun localToday(): String
+
 /** Dirección del servidor que se propone al configurar (en la web, la misma desde la que se abre). */
 expect fun suggestedServerUrl(): String
 

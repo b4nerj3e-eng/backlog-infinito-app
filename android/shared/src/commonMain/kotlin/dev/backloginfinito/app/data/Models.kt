@@ -140,6 +140,7 @@ data class Hltb(
 data class EntryOut(
   @SerialName("hours_played") val hoursPlayed: Double = 0.0,
   @SerialName("estimate_hours") val estimateHours: Double? = null,
+  @SerialName("estimate_manual") val estimateManual: Boolean = false,
   val favourite: Boolean = false,
   val notes: String? = null,
   @SerialName("completion_date") val completionDate: String? = null,
@@ -427,7 +428,11 @@ data class StatsOut(
   @SerialName("by_year") val byYear: List<YearStat> = emptyList(),
   @SerialName("by_platform") val byPlatform: List<NameCount> = emptyList(),
   val evolution: List<MonthStat> = emptyList(),
+  /** Juegos por jugar sin duración de HowLongToBeat. */
+  val durations: List<DurationGap> = emptyList(),
 )
+
+@Serializable data class DurationGap(val key: String, val label: String, val games: Int = 0)
 
 @Serializable data class AddToLaneBody(@SerialName("game_id") val gameId: Int, val now: Boolean = false)
 
@@ -691,6 +696,8 @@ data class GameFilter(
   val playedOn: String? = null,
   /** Solo los que tienen una plataforma en la que IGDB dice que no salió. */
   val platformMismatch: Boolean = false,
+  /** Por jugar y sin duración de HowLongToBeat: "none", "imported" o "igdb". */
+  val duration: String? = null,
 )
 
 

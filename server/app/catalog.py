@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date
 from typing import Optional
 
 from sqlmodel import Session, select
 
-from .models import Copy, Entry, Game, Subgenre, utcnow
+from .models import Copy, Entry, Game, GameList, ListItem, Status, Subgenre, utcnow
 
 # Subgéneros que usa el Excel de carriles: nombre -> (familia, variante).
 EXCEL_SUBGENRES: dict[str, tuple[str, Optional[str]]] = {
@@ -108,10 +109,50 @@ def touch(entry: Entry) -> None:
 
 
 def estimate_hours(game: Game, entry: Optional[Entry]) -> Optional[float]:
-    """Horas totales previstas: la estimación propia manda sobre HLTB."""
-    if entry and entry.estimate_hours is not None:
-        return entry.estimate_hours
-    return game.hltb_main
+    """Horas totales previstas: las que has escrito tú, las de HowLongToBeat o, si no hay, las importadas."""
+    own = own_estimate(game, entry)
+    return own if own is not None else game.hltb_main
+
+
+def own_estimate(game: Game, entry: Optional[Entry]) -> Optional[float]:
+    """La estimación propia, solo si es la que cuenta: escrita en la app, o importada sin dato de HLTB."""
+    if entry is None or entry.estimate_hours is None:
+        return None
+    return entry.estimate_hours if entry.estimate_manual or not game.hltb_main else None
+
+
+DURATION_GAPS = {
+    "none": "Sin ninguna duración",
+    "imported": "Solo la importada",
+    "igdb": "De IGDB, no de HowLongToBeat",
+}
+
+
+def duration_gaps(session: Session, today: Optional[date] = None) -> dict[int, str]:
+    """Juegos por jugar sin duración de HowLongToBeat: {game_id: clave de DURATION_GAPS}.
+
+    Cuenta la colección y la wishlist. Fuera quedan los acabados, los que aún no han salido,
+    los que no se listan y los de Relleno, que no se terminan.
+    """
+    today = today or date.today()
+    skip = hidden_game_ids(session)
+    for gl in session.exec(select(GameList).where(GameList.role.in_(("relleno", "abandonados")))).all():
+        skip |= {li.game_id for li in session.exec(select(ListItem).where(ListItem.list_id == gl.id)).all()}
+    out: dict[int, str] = {}
+    for entry in session.exec(select(Entry)).all():
+        if entry.game_id in skip or not (entry.in_collection or entry.wishlist):
+            continue
+        if entry.status in (Status.terminado, Status.completado, Status.abandonado):
+            continue
+        game = session.get(Game, entry.game_id)
+        if game.release_date and game.release_date > today or entry.estimate_hours is not None and entry.estimate_manual:
+            continue
+        if game.hltb_main:
+            if game.hltb_source == "igdb":
+                out[game.id] = "igdb"
+        else:
+            out[game.id] = "none" if entry.estimate_hours is None else "imported"
+    return out
 
 
 def remaining_hours(game: Game, entry: Optional[Entry]) -> Optional[float]:

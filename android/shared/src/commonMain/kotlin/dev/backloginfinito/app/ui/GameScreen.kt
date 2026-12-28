@@ -318,7 +318,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
         }
         ProgressLine(if (total != null && total > 0) (played / total).toFloat().coerceIn(0f, 1f) else 0f, laneColor)
         Text(
-          "${fmtHours(played)} de ${fmtHours(total)}" + (if (game.entry?.estimateHours != null) " (tu estimación)" else "") +
+          "${fmtHours(played)} de ${fmtHours(total)}" + durationSource(game) +
             (game.entry?.storePlaytime?.takeIf { game.entry?.playtimeSource == "auto" }?.let { " · sincronizado con ${storeLabel(it.store)}" } ?: ""),
           color = Palette.textMuted,
           fontSize = 13.sp,
@@ -614,9 +614,9 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
   }
   if (estimateDialog) {
     NumberDialog(
-      title = "Tu estimación total (horas)",
+      title = "Duración total (horas)",
       initial = game.entry?.estimateHours?.toString().orEmpty(),
-      hint = "Vacío para usar HLTB",
+      hint = "Vacío para usar HowLongToBeat",
       onDismiss = { estimateDialog = false },
       onConfirm = { h ->
         estimateDialog = false
@@ -633,6 +633,15 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
     }
   }
 }
+
+/** De dónde sale la duración que se usa en los cálculos. */
+private fun durationSource(game: GameDetail): String =
+  when {
+    game.entry?.estimateHours != null -> if (game.entry.estimateManual) " (puesta por ti)" else " (importada, HowLongToBeat no la tiene)"
+    game.hltb.main == null -> ""
+    game.hltb.source == "igdb" -> " (IGDB)"
+    else -> " (HowLongToBeat)"
+  }
 
 @Composable
 private fun HltbBar(label: String, hours: Double?, max: Double, color: Color) {

@@ -113,7 +113,7 @@ def import_lanes(session: Session, wb, report: ExcelReport) -> None:
         if sub_label := str(col(row, "Subgénero") or "").strip():
             family, variant = subgenre_from_label(sub_label)
             entry.subgenre_id = get_or_create_subgenre(session, family, variant).id
-        if (est := _num(col(row, "Est. total (h)"))) is not None:
+        if (est := _num(col(row, "Est. total (h)"))) is not None and not entry.estimate_manual:
             entry.estimate_hours = est
         if (played := _num(col(row, "Ya jugado (h)"))) is not None:
             entry.hours_played = played

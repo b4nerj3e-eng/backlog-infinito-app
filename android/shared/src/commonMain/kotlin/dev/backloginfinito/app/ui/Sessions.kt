@@ -69,7 +69,6 @@ fun LogSessionDialog(gameId: Int, gameName: String, onDismiss: () -> Unit, onSav
   var step by remember { mutableStateOf(false) }
   val customMinutes = custom.trim().replace(',', '.').toDoubleOrNull()?.let { (it * 60).toInt() }
   val total = customMinutes ?: minutes
-  val validDay = Regex("""\d{4}-\d{2}-\d{2}""").matches(day.trim())
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text("Sesión de $gameName", maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -88,14 +87,7 @@ fun LogSessionDialog(gameId: Int, gameName: String, onDismiss: () -> Unit, onSav
           singleLine = true,
           modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
-          day,
-          { day = it },
-          label = { Text("Día") },
-          isError = !validDay,
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
+        DateField(day, { day = it }, "Día", Modifier.fillMaxWidth())
         OutlinedTextField(
           note,
           { note = it },
@@ -116,10 +108,10 @@ fun LogSessionDialog(gameId: Int, gameName: String, onDismiss: () -> Unit, onSav
     },
     confirmButton = {
       TextButton(
-        enabled = total != null && total > 0 && validDay,
+        enabled = total != null && total > 0,
         onClick = {
           app.run {
-            app.api.logSession(SessionBody(gameId, total!!, day.trim(), note.trim().ifEmpty { null }, step))
+            app.api.logSession(SessionBody(gameId, total!!, day, note.trim().ifEmpty { null }, step))
             app.toast("Sesión apuntada: ${fmtMinutes(total)}")
             onSaved()
             onDismiss()

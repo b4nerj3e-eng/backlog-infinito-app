@@ -6,7 +6,7 @@ from datetime import date
 
 from sqlmodel import Session, select
 
-from .catalog import hidden_game_ids, remaining_hours
+from .catalog import DURATION_GAPS, duration_gaps, hidden_game_ids, remaining_hours
 from .models import Copy, Entry, Game, Status, Subgenre
 
 FINISHED = {Status.terminado, Status.completado}
@@ -127,6 +127,7 @@ def build_stats(session: Session, today: date | None = None, months: int = 24) -
         name = (main.play_platform or main.platform) if main else None
         platforms[name or "Sin plataforma"] += 1
 
+    gaps = Counter(duration_gaps(session, today).values())
     return {
         "totals": {
             "collection": count("all"),
@@ -148,5 +149,9 @@ def build_stats(session: Session, today: date | None = None, months: int = 24) -
         "by_platform": sorted(
             ({"name": n, "games": c} for n, c in platforms.items()), key=lambda r: (r["name"] == "Sin plataforma", -r["games"], r["name"].lower())
         ),
+        # Los que no tienen duración de HowLongToBeat, para completarla
+        "durations": [
+            {"key": key, "label": label, "games": gaps[key]} for key, label in DURATION_GAPS.items() if gaps[key]
+        ],
         "evolution": evolution,
     }

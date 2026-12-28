@@ -137,6 +137,23 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statsContent(s: Stats
       }
     }
   }
+  if (s.durations.isNotEmpty()) {
+    item {
+      StatCard("Duraciones por completar", "Juegos por jugar que no tienen la de HowLongToBeat") {
+        val max = s.durations.maxOf { it.games }.coerceAtLeast(1)
+        s.durations.forEach { d ->
+          BarRow(
+            label = d.label,
+            value = d.games.toFloat() / max,
+            color = if (d.key == "none") Palette.warning else Palette.pick,
+            trailing = "${d.games}",
+            onClick = { open(GameFilter(title = d.label, view = "all", duration = d.key)) },
+          )
+        }
+        Text("Abre un juego y toca sus horas para ponerle la duración a mano.", color = Palette.textMuted, fontSize = 12.5.sp)
+      }
+    }
+  }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

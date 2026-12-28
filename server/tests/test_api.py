@@ -1164,3 +1164,41 @@ def test_advisor_uses_goals_and_saga_order():
     assert score(3, "Hades II").reasons() == ["continúa Hades, que ya terminaste"]
     assert score(4, "Ys IX: Monstrum Nox").points < 0  # antes va el VIII, que está pendiente
     assert score(5, "Celeste").reasons() == ["es uno de tus objetivos de diciembre"]
+
+
+def test_duration_comes_from_hltb_and_gaps_are_listed(client):
+    from app.db import get_engine
+    from app.models import Entry, Game
+    from sqlmodel import Session, select
+
+    ids = {n: client.post("/api/games", json={"name": n}).json()["id"] for n in ("Con HLTB", "Importado", "Nada", "De IGDB", "Nada pero hecho")}
+    with Session(get_engine()) as s:
+        for name, main, source, est in (("Con HLTB", 30, "hltb", 45), ("Importado", None, None, 20), ("De IGDB", 12, "igdb", None)):
+            game = s.get(Game, ids[name])
+            game.hltb_main, game.hltb_source = main, source
+            s.exec(select(Entry).where(Entry.game_id == game.id)).one().estimate_hours = est
+        s.exec(select(Entry).where(Entry.game_id == ids["Nada pero hecho"])).one().status = "terminado"
+        s.commit()
+
+    def hours(name):
+        g = client.get(f"/api/games/{ids[name]}").json()
+        return g["estimate_hours"], g["entry"]["estimate_hours"], g["entry"]["estimate_manual"]
+
+    # HowLongToBeat manda sobre la importada, que queda de reserva
+    assert hours("Con HLTB") == (30, None, False)
+    assert hours("Importado") == (20, 20, False)
+
+    def gap(key):
+        out = client.get("/api/games", params={"view": "all", "duration": key}).json()
+        return [i["name"] for g in out["groups"] for i in g["items"]]
+
+    assert gap("none") == ["Nada"] and gap("imported") == ["Importado"] and gap("igdb") == ["De IGDB"]
+    assert {d["key"]: d["games"] for d in client.get("/api/stats").json()["durations"]} == {"none": 1, "imported": 1, "igdb": 1}
+
+    # Lo que escribes en la app sí manda, y vaciarlo vuelve a HowLongToBeat
+    for name in ("Con HLTB", "Nada"):
+        client.patch(f"/api/games/{ids[name]}/entry", json={"estimate_hours": 50})
+        assert hours(name) == (50, 50, True)
+    assert gap("none") == []
+    client.patch(f"/api/games/{ids['Con HLTB']}/entry", json={"clear_estimate": True})
+    assert hours("Con HLTB") == (30, None, False)

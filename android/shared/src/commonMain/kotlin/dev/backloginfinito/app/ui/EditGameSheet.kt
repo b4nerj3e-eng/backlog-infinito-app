@@ -176,12 +176,12 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
           }
         }
         if (status in listOf("terminado", "completado", "abandonado") || finishedOn.isNotBlank()) {
-          Field(
-            if (status in listOf("terminado", "completado")) "Terminado el (obligatorio)" else "Terminado el",
+          DateField(
             finishedOn,
             { finishedOn = it },
+            if (status in listOf("terminado", "completado")) "Terminado el (obligatorio)" else "Terminado el",
             Modifier.fillMaxWidth(),
-            hint = "2024, 2024-05 o 2024-05-12",
+            partial = true,
           )
           if (status in listOf("terminado", "completado") && normalizeFinishDate(finishedOn) == null) {
             Text("Pon al menos el año en que lo terminaste.", color = Color(0xFFE58A8A), fontSize = 12.sp)
@@ -272,13 +272,13 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
       val hoursSummary =
         listOfNotNull(
             (if (playtimeAuto) storePlaytime?.hours else played.asHours())?.let { "${it.asField()} h jugadas" },
-            estimate.asHours()?.let { "estimas ${it.asField()} h" },
+            estimate.asHours()?.let { "dura ${it.asField()} h" },
           )
           .joinToString(" · ")
           .ifEmpty { "Sin horas" }
       Collapsible("Horas", hoursSummary) {
         if (storePlaytime != null) {
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SoftChip(
               selected = playtimeAuto,
               onClick = { playtimeAuto = true; played = storePlaytime.hours.asField() },
@@ -293,7 +293,7 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
           } else {
             Field("Jugadas", played, { played = it }, Modifier.weight(1f), number = true)
           }
-          Field("Tu estimación", estimate, { estimate = it }, Modifier.weight(1f), number = true, hint = "vacío = HLTB")
+          Field("Duración a mano", estimate, { estimate = it }, Modifier.weight(1f), number = true, hint = "vacío = HLTB")
         }
       }
 
