@@ -11,7 +11,7 @@ from sqlmodel import Session, select
 
 from .. import app_settings
 from ..catalog import find_game
-from ..integrations import auto_goals
+from ..integrations import WARFRAME_ID, auto_goals
 from ..today import today_panel
 from ..db import get_session
 from ..models import Game, Goal, Tracker, TrackerItem, utcnow
@@ -536,7 +536,9 @@ def put_integrations(body: IntegrationsBody, session: Session = Depends(get_sess
     if body.wow_retail_characters is not None:
         app_settings.set_value(session, "wow_retail_characters", body.wow_retail_characters.strip())
     if body.warframe_name is not None:
-        app_settings.set_value(session, "warframe_name", body.warframe_name.strip())
+        # Vale pegar la página entera de warframe.com/api/user-data: se saca el ID de cuenta
+        m = WARFRAME_ID.search(body.warframe_name)
+        app_settings.set_value(session, "warframe_name", m.group(0).lower() if m else body.warframe_name.strip())
     if body.hsr_uid is not None:
         uid = body.hsr_uid.strip()
         if uid and not uid.isdigit():

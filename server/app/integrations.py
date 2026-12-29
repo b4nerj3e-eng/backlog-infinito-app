@@ -843,19 +843,33 @@ async def sync_wow_retail(session: Session) -> dict:
 # ---------------------------------------------------------------- Warframe (perfil público, sin clave)
 
 WARFRAME_HOSTS = {"pc": "content", "ps": "content-ps4", "xbox": "content-xb1", "switch": "content-swi"}
+WARFRAME_ID = re.compile(r"(?<![0-9a-f])[0-9a-f]{24}(?![0-9a-f])", re.I)
 
 
-async def fetch_warframe(name: str, platform: str = "pc") -> dict:
-    """Perfil público de Warframe (el mismo que ves en el juego). Se actualiza al cerrar sesión en el juego."""
-    host = WARFRAME_HOSTS.get(platform, "content")
+async def fetch_warframe(account: str, platform: str = "pc") -> dict:
+    """Perfil público de Warframe (el mismo que ves en el juego). Se actualiza al cerrar sesión en el juego.
+
+    Ya no se puede pedir por nombre: hace falta el ID de la cuenta (24 cifras y letras).
+    """
+    if not WARFRAME_ID.fullmatch(account):
+        raise RuntimeError("Warframe ya no busca por nombre: pon tu ID de cuenta. En Ajustes te digo dónde está.")
+    hosts = [WARFRAME_HOSTS.get(platform, "content")]
+    hosts += [h for h in WARFRAME_HOSTS.values() if h not in hosts]
     async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "BacklogInfinito/1.0"}) as http:
-        r = await http.get(f"https://{host}.warframe.com/dynamic/getProfileViewingData.php", params={"n": name})
-        if r.status_code == 409:
-            raise RuntimeError("Ese jugador está en otra plataforma: cámbiala en Ajustes.")
-        if r.status_code in (400, 404):
-            raise RuntimeError(f"No encuentro a «{name}» en Warframe.")
-        r.raise_for_status()
-        return r.json()
+        for host in hosts:
+            r = await http.get(f"https://{host}.warframe.com/dynamic/getProfileViewingData.php", params={"playerId": account.lower()})
+            if r.status_code in (400, 404, 409):  # esa cuenta no es de esta plataforma: se prueba en las demás
+                continue
+            if r.status_code == 403:
+                raise RuntimeError("Warframe no deja leer el perfil ahora mismo. Se volverá a intentar en la próxima sincronización.")
+            r.raise_for_status()
+            try:
+                data = r.json()
+            except ValueError:
+                raise RuntimeError("Warframe no ha devuelto el perfil. Se volverá a intentar en la próxima sincronización.") from None
+            if data.get("Results"):
+                return data
+    raise RuntimeError("Warframe no encuentra ese ID de cuenta. Revisa que esté copiado entero.")
 
 
 def warframe_profile(data: dict) -> dict:
@@ -924,7 +938,7 @@ async def fetch_hsr(uid: str) -> dict:
     async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "BacklogInfinito/1.0"}) as http:
         r = await http.get(f"https://enka.network/api/hsr/uid/{uid}")
         if r.status_code == 400:
-            raise RuntimeError("El UID de Star Rail no es válido.")
+            raise RuntimeError(f"«{uid}» no es un UID de Star Rail. Es el número de 9 cifras que sale dentro del juego, no el ID de tu cuenta de HoYoverse.")
         if r.status_code == 404:
             raise RuntimeError("Enka no encuentra ese UID de Star Rail.")
         if r.status_code == 429:
@@ -1166,7 +1180,8 @@ async def sync_all(session: Session) -> dict:
         except Exception as exc:  # una API caída no para las demás
             session.rollback()
             log.warning("No pude sincronizar %s: %r", name, exc)
-            results[name] = {"configured": True, "error": f"{type(exc).__name__}: {exc}"[:200]}
+            text = str(exc) if isinstance(exc, RuntimeError) else f"{type(exc).__name__}: {exc}"  # los nuestros ya se entienden solos
+            results[name] = {"configured": True, "error": text[:200]}
     try:
         results["goals"] = {"configured": True, "updated": auto_goals(session)}
         session.commit()
