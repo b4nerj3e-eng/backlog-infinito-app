@@ -842,7 +842,7 @@ async def sync_wow_retail(session: Session) -> dict:
 
 # ---------------------------------------------------------------- Warframe (perfil público, sin clave)
 
-WARFRAME_HOSTS = {"pc": "content", "ps": "content-ps4", "xbox": "content-xb1", "switch": "content-swi"}
+WARFRAME_HOSTS = {"pc": "api", "ps": "api-ps4", "switch": "api-swi", "xbox": "api-xb1"}
 WARFRAME_ID = re.compile(r"(?<![0-9a-f])[0-9a-f]{24}(?![0-9a-f])", re.I)
 
 
@@ -857,26 +857,35 @@ def warframe_id(text: str) -> str:
 async def fetch_warframe(account: str, platform: str = "pc") -> dict:
     """Perfil público de Warframe (el mismo que ves en el juego). Se actualiza al cerrar sesión en el juego.
 
-    Ya no se puede pedir por nombre: hace falta el ID de la cuenta (24 cifras y letras).
+    Ya no se puede pedir por nombre: hace falta el ID de la cuenta (24 cifras y letras). La plataforma se busca sola,
+    empezando por la que funcionó la última vez; con progreso compartido suele valer una sola.
     """
     if not WARFRAME_ID.fullmatch(account):
         raise RuntimeError("Warframe ya no busca por nombre: pon tu ID de cuenta. En Ajustes te digo dónde está.")
-    hosts = [WARFRAME_HOSTS.get(platform, "content")]
-    hosts += [h for h in WARFRAME_HOSTS.values() if h not in hosts]
+    order = sorted(WARFRAME_HOSTS, key=lambda p: p != platform)
+    busy = "Warframe no deja leer el perfil ahora mismo. Se volverá a intentar en la próxima sincronización."
+    down = False
     async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "BacklogInfinito/1.0"}) as http:
-        for host in hosts:
-            r = await http.get(f"https://{host}.warframe.com/dynamic/getProfileViewingData.php", params={"playerId": account.lower()})
-            if r.status_code in (400, 404, 409):  # esa cuenta no es de esta plataforma: se prueba en las demás
+        for key in order:
+            try:
+                r = await http.get(f"https://{WARFRAME_HOSTS[key]}.warframe.com/cdn/getProfileViewingData.php", params={"playerId": account.lower()})
+            except httpx.TransportError:  # ese servidor no contesta: quizá otro sí
+                down = True
                 continue
-            if r.status_code == 403:
-                raise RuntimeError("Warframe no deja leer el perfil ahora mismo. Se volverá a intentar en la próxima sincronización.")
+            # Un 409 sin texto es que pide ir más despacio: no se insiste, que podría bloquear la conexión un rato
+            if r.status_code in (403, 429) or (r.status_code == 409 and not r.text.strip()):
+                raise RuntimeError(busy)
+            if r.status_code == 409:  # «Could not find requested account»: no es de esta plataforma, se prueba la siguiente
+                continue
             r.raise_for_status()
             try:
                 data = r.json()
             except ValueError:
                 raise RuntimeError("Warframe no ha devuelto el perfil. Se volverá a intentar en la próxima sincronización.") from None
             if data.get("Results"):
-                return data
+                return {**data, "platform": key}
+    if down:
+        raise RuntimeError("Warframe no contesta ahora mismo. Se volverá a intentar en la próxima sincronización.")
     raise RuntimeError("Warframe no encuentra ese ID de cuenta. Revisa que esté copiado entero.")
 
 
@@ -907,6 +916,8 @@ async def sync_warframe(session: Session) -> dict:
     if not name:
         return {"configured": False}
     data = await _fetch["warframe"](name, setting(session, "warframe_platform") or "pc")
+    if data.get("platform"):
+        app_settings.set_value(session, "warframe_platform", data["platform"])
     save_profile(session, "warframe", warframe_profile(data))
     secs = (data.get("Stats") or {}).get("TimePlayedSec")
     tracker = _tracker(session, "warframe")

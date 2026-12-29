@@ -205,6 +205,7 @@ def test_sync_warframe(client, monkeypatch):
             "Results": [{"DisplayName": "Tenno123", "PlayerLevel": 17, "GuildName": "Clan",
                          "Missions": [{"Tag": "SolNode1", "Completes": 3}, {"Tag": "SolNode2", "Completes": 0}]}],
             "Stats": {"TimePlayedSec": 360000, "MissionsCompleted": 1234},
+            "platform": "pc",
         }
 
     monkeypatch.setitem(integrations._fetch, "warframe", wf)
@@ -212,6 +213,7 @@ def test_sync_warframe(client, monkeypatch):
     assert out["warframe_name"] == "Tenno123" and out["warframe_platform"] == "ps"
     out = client.post("/api/integrations/sync", params={"wait": True}).json()
     assert out["results"]["warframe"]["mastery"] == 17 and seen["args"] == ("Tenno123", "ps")
+    assert client.get("/api/integrations").json()["warframe_platform"] == "pc"  # se recuerda la que funciona
     detail = client.get(f"/api/trackers/{tid}").json()
     facts = {f["label"]: f["value"] for f in detail["profile"]["facts"]}
     assert facts["Rango de maestría"] == "17" and facts["Horas jugadas"] == "100" and facts["Nodos del mapa estelar"] == "1"
@@ -297,8 +299,8 @@ def _warframe_http(monkeypatch, answers):
 
     def handler(req):
         asked.append((req.url.host.split(".")[0], dict(req.url.params)))
-        code, body = answers.get(asked[-1][0], (409, None))
-        return httpx.Response(code, json=body)
+        code, body = answers.get(asked[-1][0], (409, "Could not find requested account"))
+        return httpx.Response(code, text=body) if isinstance(body, str) else httpx.Response(code, json=body)
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda **k: real(transport=httpx.MockTransport(handler)))
     return asked
@@ -307,10 +309,24 @@ def _warframe_http(monkeypatch, answers):
 def test_warframe_by_account_id_on_any_platform(monkeypatch):
     import asyncio
 
-    asked = _warframe_http(monkeypatch, {"content-ps4": (200, {"Results": [{"PlayerLevel": 9}]})})
+    asked = _warframe_http(monkeypatch, {"api-ps4": (200, {"Results": [{"PlayerLevel": 9}]})})
     data = asyncio.run(integrations.fetch_warframe("505875FB1A4D80894A000000", "pc"))
-    assert data["Results"][0]["PlayerLevel"] == 9
-    assert asked == [(h, {"playerId": "505875fb1a4d80894a000000"}) for h in ("content", "content-ps4")]
+    assert data["Results"][0]["PlayerLevel"] == 9 and data["platform"] == "ps"
+    assert asked == [(h, {"playerId": "505875fb1a4d80894a000000"}) for h in ("api", "api-ps4")]
+    asked.clear()
+    asyncio.run(integrations.fetch_warframe("505875fb1a4d80894a000000", "ps"))
+    assert [h for h, _ in asked] == ["api-ps4"]
+
+
+def test_warframe_does_not_insist_when_throttled(monkeypatch):
+    import asyncio
+
+    import pytest
+
+    asked = _warframe_http(monkeypatch, {"api": (409, "")})
+    with pytest.raises(RuntimeError, match="ahora mismo"):
+        asyncio.run(integrations.fetch_warframe("505875fb1a4d80894a000000"))
+    assert len(asked) == 1
 
 
 def test_warframe_says_what_to_put(monkeypatch):

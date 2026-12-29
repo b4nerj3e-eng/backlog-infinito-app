@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EmojiEvents
@@ -281,7 +282,7 @@ private fun TrophyInfoSheet(
   val t = loaded?.value ?: trophy
   val grade = grades.firstOrNull { it.key == t.type }
   ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.sheet) {
-    Column(
+    SelectionContainer { Column(
       Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding(),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -332,7 +333,7 @@ private fun TrophyInfoSheet(
         val query = "$gameName ${t.name} ${if (store == "psn") "trofeo" else "logro"} guía"
         TextButton(onClick = { uriHandler.openUri("https://www.google.com/search?q=${query.encodeURLParameter()}") }) { Text("Buscar una guía") }
       }
-    }
+    } }
   }
 }
 

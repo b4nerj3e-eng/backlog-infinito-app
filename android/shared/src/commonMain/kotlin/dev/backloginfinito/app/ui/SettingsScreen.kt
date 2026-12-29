@@ -1,5 +1,6 @@
 package dev.backloginfinito.app.ui
 
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -210,7 +211,7 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
       files.firstOrNull()?.let { upload("/api/import/objetivos", mapOf("file" to (it.name to it.bytes))) }
     }
 
-  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalBottomSpace.current)) {
+  SelectionContainer { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalBottomSpace.current)) {
     ScreenTitle("Ajustes")
     Card("Ritmo de juego") {
       Text("Horas al día que juegas. Se reparten entre los juegos que llevas a la vez.", color = Palette.textMuted, fontSize = 12.5.sp)
@@ -410,7 +411,7 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
       Text(app.prefs.serverUrl, color = Palette.textMuted, fontSize = 12.5.sp)
       OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) { Text("Cambiar servidor o token") }
     }
-  }
+  } }
 
   restoreBytes?.let { bytes ->
     androidx.compose.material3.AlertDialog(
@@ -478,7 +479,6 @@ private fun OnlineGamesCard() {
   var realm by remember { mutableStateOf("") }
   var retail by remember { mutableStateOf("") }
   var warframe by remember { mutableStateOf("") }
-  var wfPlatform by remember { mutableStateOf("pc") }
   var hsrUid by remember { mutableStateOf("") }
   var busy by remember { mutableStateOf(false) }
   LaunchedEffect(data.value == null) {
@@ -487,7 +487,6 @@ private fun OnlineGamesCard() {
       realm = it.wowRealm
       retail = it.wowRetailCharacters
       warframe = it.warframeName
-      wfPlatform = it.warframePlatform
       hsrUid = it.hsrUid
     }
   }
@@ -539,15 +538,9 @@ private fun OnlineGamesCard() {
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
     )
-    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      listOf("pc" to "PC", "ps" to "PlayStation", "xbox" to "Xbox", "switch" to "Switch").forEach { (key, label) ->
-        SoftChip(selected = wfPlatform == key, onClick = { wfPlatform = key }, label = { Text(label) })
-      }
-    }
     Text(
       "Warframe ya no busca por nombre: hace falta tu ID de cuenta (24 letras y cifras). En el ordenador, entra con tu cuenta en warframe.com, " +
-        "pulsa F12 y ve a Almacenamiento (o Aplicación) > Cookies. Copia el valor de «user-info» y pégalo aquí. No copies las demás cookies: dan acceso a tu cuenta.",
+        "pulsa F12 y ve a Almacenamiento (o Aplicación) > Cookies. Copia el valor de «user-info» y pégalo aquí. Vale igual si juegas en consola. No copies las demás cookies: dan acceso a tu cuenta.",
       color = Palette.textMuted,
       fontSize = 12.sp,
     )
@@ -572,7 +565,7 @@ private fun OnlineGamesCard() {
         busy = true
         app.run {
           try {
-            app.api.saveIntegrations(IntegrationsBody(ff14, realm, retail, warframe, wfPlatform, hsrUid))
+            app.api.saveIntegrations(IntegrationsBody(ff14, realm, retail, warframe, hsrUid))
             val out = app.api.syncIntegrations()
             data.set(out)
             app.changed()
