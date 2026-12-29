@@ -297,6 +297,9 @@ class Api(baseUrl: String, private val token: String) {
 
   suspend fun trophies(gameId: Int): List<TrophySet> = getJson("/api/games/$gameId/trophies")
 
+  /** Un logro con su descripción (la de WoW y FF14 se pide la primera vez). */
+  suspend fun trophy(setId: Int, itemId: String): Trophy = getJson("/api/trophies/$setId/items/$itemId")
+
   suspend fun unlinkTrophies(setId: Int): GameDetail = send<GameDetail, JsonObject>("DELETE", "/api/trophies/$setId/link", null)
 
   suspend fun trophySummary(): TrophySummary = getJson("/api/trophies/summary")

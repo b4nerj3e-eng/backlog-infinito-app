@@ -216,17 +216,17 @@ class StoreGame(SQLModel, table=True):
 
 
 class TrophySet(SQLModel, table=True):
-    """Trofeos o logros de un juego en un sitio: PlayStation, Steam, RetroAchievements o FF14."""
+    """Trofeos o logros de un juego en un sitio: PlayStation, Steam, RetroAchievements o un MMO."""
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    store: str = Field(index=True)  # psn | steam | retro | ff14
-    store_id: str = Field(index=True)  # NPWR..., appid, id de RetroAchievements o personaje
+    store: str = Field(index=True)  # psn | steam | retro | ff14 | wow | wow_forever | gw2 | warframe
+    store_id: str = Field(index=True)  # NPWR..., appid, id de RetroAchievements, personaje de FF14 o «account»
     service: Optional[str] = None  # PSN: «trophy» (PS3, PS4, Vita) o «trophy2» (PS5), hace falta al pedir la lista
     name: str
     platform: Optional[str] = None
     game_id: Optional[int] = Field(default=None, index=True)
     earned: int = 0
-    total: Optional[int] = None  # None = no se sabe cuántos hay (FF14); 0 = no tiene logros
+    total: Optional[int] = None  # None = no se sabe cuántos hay (MMO); 0 = no tiene logros
     # Solo PlayStation: {"platinum": [0, 1], "gold": [2, 3]...} = conseguidos y totales
     counts: dict = Field(default_factory=dict, sa_column=Column(JSON))
     # RetroAchievements: beaten-softcore | beaten-hardcore | completed | mastered, y desde cuándo
@@ -236,7 +236,7 @@ class TrophySet(SQLModel, table=True):
     last_on: Optional[date] = None
     # {"2024-05-03": 2}: cuántos cada día
     days: dict = Field(default_factory=dict, sa_column=Column(JSON))
-    # [{"name", "detail", "icon", "type", "hidden", "dlc", "rarity", "day"}]; sin "day" = no conseguido
+    # [{"name", "detail", "icon", "type", "hidden", "dlc", "rarity", "earned", "day"}] y lo que dé cada sitio (ver history._item)
     items: list[dict] = Field(default_factory=list, sa_column=Column(JSON))
     # Cambia cuando hay algo nuevo; la lista se vuelve a pedir si no coincide con la última pedida
     signature: Optional[str] = None

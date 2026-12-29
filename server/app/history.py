@@ -35,7 +35,10 @@ FINISHED = (Status.terminado, Status.completado)
 
 # PlayStation pide no pasar de unas 300 peticiones cada 15 minutos
 PAUSE = 1.0
-LISTS_PER_RUN = 100
+LISTS_PER_RUN = 100  # de cada sitio
+# Los de los MMO los trae su propia sincronización (mmo_trophies.py) y se guardan juntando todos los personajes
+MMO = ("ff14", "wow", "wow_forever", "gw2", "warframe")
+NO_DATES = ("gw2", "warframe")  # su API no dice cuándo: vale el día en que se vieron conseguidos
 status: dict = {"error": None}
 _filling = threading.Lock()
 
@@ -85,6 +88,13 @@ async def fetch_psn_list(set_id: str, service: Optional[str]) -> list[dict]:
     return psn_items(names, mine)
 
 
+def _progress(now, goal) -> Optional[list[int]]:
+    try:
+        return [int(now or 0), int(goal)] if goal and int(goal) > 1 else None
+    except (TypeError, ValueError):
+        return None
+
+
 def psn_items(names: dict, mine: dict) -> list[dict]:
     earned = {t.get("trophyId"): t for t in mine.get("trophies") or []}
     out = []
@@ -102,6 +112,8 @@ def psn_items(names: dict, mine: dict) -> list[dict]:
                 hidden=t.get("trophyHidden"),
                 dlc=t.get("trophyGroupId") not in (None, "default"),
                 rarity=me.get("trophyEarnedRate"),
+                progress=_progress(me.get("progress"), t.get("trophyProgressTargetValue")),  # solo en PS5
+                reward=t.get("trophyRewardName"),
             )
         )
     return out
@@ -122,7 +134,9 @@ async def fetch_steam_list(appid: str) -> list[dict]:
             params={"key": s.steam_api_key, "steamid": s.steam_id, "appid": appid, "l": "spanish"},
         )
         if r.status_code == 403:
-            raise SteamPrivate("Steam no deja ver tus logros: pon «Detalles de los juegos» en público en la privacidad del perfil.")
+            if "public" in r.text.lower():
+                raise SteamPrivate("Steam no deja ver tus logros: pon «Detalles de los juegos» en público en la privacidad de tu perfil de Steam.")
+            raise RuntimeError("Steam rechaza la clave al pedir los logros: revisa STEAM_API_KEY y STEAM_ID en el .env del servidor.")
         if r.status_code == 400:  # el juego no tiene logros
             return []
         r.raise_for_status()
@@ -197,6 +211,8 @@ def retro_items(data: dict) -> list[dict]:
                 # El que marca el final del juego lo dice la propia web
                 type="win" if a.get("type") == "win_condition" else None,
                 rarity=round(100 * (a.get("NumAwarded") or 0) / players, 1) if players else None,
+                points=a.get("Points") or None,
+                missable=True if a.get("type") == "missable" else None,
             )
         )
     return out
@@ -205,7 +221,8 @@ def retro_items(data: dict) -> list[dict]:
 # ---------------------------------------------------------------- Guardar
 
 
-def _item(name, detail, icon, day: Optional[date], *, earned: bool, type=None, hidden=False, dlc=False, rarity=None) -> dict:
+def _item(name, detail, icon, day: Optional[date], *, earned: bool, type=None, hidden=False, dlc=False, rarity=None, **extra) -> dict:
+    """`extra`: id, points, progress [llevas, hacen falta], category, reward o missable, si el sitio los da."""
     try:
         rarity = round(float(rarity), 1) if rarity not in (None, "") else None
     except (TypeError, ValueError):
@@ -220,13 +237,14 @@ def _item(name, detail, icon, day: Optional[date], *, earned: bool, type=None, h
         "rarity": rarity,
         "earned": earned,
         "day": day.isoformat() if day else None,
+        **{k: v for k, v in extra.items() if v is not None},
     }
 
 
 def _save_items(ts: TrophySet, items: list[dict]) -> None:
     ts.items = items
     ts.earned = sum(1 for i in items if i["earned"])
-    if ts.store != "ff14":
+    if ts.store not in MMO or ts.store == "warframe":  # de los demás MMO solo llegan los conseguidos
         ts.total = len(items)
     ts.days = dict(sorted(Counter(i["day"] for i in items if i["day"]).items()))
     if ts.days:
@@ -441,7 +459,25 @@ def _retro_hours(session: Session, ts: TrophySet, data: dict) -> None:
 
 
 def _needs_list(ts: TrophySet) -> bool:
-    return ts.game_id is not None and ts.store != "ff14" and ts.total != 0 and ts.fetched != (ts.signature or "")
+    return ts.game_id is not None and ts.store not in MMO and ts.total != 0 and ts.fetched != (ts.signature or "")
+
+
+def _todo(session: Session, limit: int) -> list[int]:
+    """Listas por bajar, primero las de lo jugado hace menos y alternando sitios, para que ninguno espere a que acabe otro."""
+    played = {
+        (g.store, g.store_id): g.last_played
+        for g in session.exec(select(StoreGame).where(StoreGame.store == "steam", StoreGame.last_played != None)).all()  # noqa: E711
+    }
+    by_store: dict[str, list[TrophySet]] = {}
+    for t in session.exec(select(TrophySet).where(TrophySet.game_id != None)).all():  # noqa: E711
+        if _needs_list(t):
+            by_store.setdefault(t.store, []).append(t)
+    turns = []
+    for rows in by_store.values():
+        # De Steam no se sabe el último logro hasta bajar la lista: vale la última partida
+        rows.sort(key=lambda t: t.last_on or played.get((t.store, t.store_id)) or date.min, reverse=True)
+        turns += [(i, t.store, t.id) for i, t in enumerate(rows[:limit])]
+    return [tid for _, _, tid in sorted(turns)]
 
 
 async def fill_lists(session: Session, limit: int = LISTS_PER_RUN) -> int:
@@ -450,9 +486,7 @@ async def fill_lists(session: Session, limit: int = LISTS_PER_RUN) -> int:
         return 0
     done = 0
     try:
-        todo = [t for t in session.exec(select(TrophySet).where(TrophySet.game_id != None)).all() if _needs_list(t)]  # noqa: E711
-        todo.sort(key=lambda t: t.last_on or date.min, reverse=True)
-        ids, skip = [t.id for t in todo[:limit]], set()
+        ids, skip = _todo(session, limit), set()
         for tid in ids:
             ts = session.get(TrophySet, tid)
             if ts is None or ts.store in skip:
@@ -487,6 +521,10 @@ def fill_lists_blocking() -> None:
     try:
         with Session(get_engine()) as session:
             asyncio.run(fill_lists(session))
+        from . import mmo_trophies
+
+        with Session(get_engine()) as session:
+            asyncio.run(mmo_trophies.fill_details(session))
     except Exception:  # pragma: no cover
         log.exception("Fallo bajando las listas de trofeos")
 
@@ -504,6 +542,8 @@ async def lists_for(session: Session, game_id: int) -> list[dict]:
                 session.rollback()
                 ts = session.get(TrophySet, tid)
                 error = str(exc) if isinstance(exc, RuntimeError) else "No se pudo leer la lista ahora mismo."
+        if ts.total == 0 and not error:  # resulta que ese juego no tiene logros
+            continue
         # Los conseguidos primero, del más nuevo al más viejo; el resto, en el orden del juego
         items = sorted(ts.items or [], key=lambda i: (not i["earned"], -date.fromisoformat(i["day"]).toordinal() if i["day"] else 0))
         out.append({**set_out(ts), "items": items, "error": error})
@@ -542,11 +582,11 @@ def set_out(ts: TrophySet) -> dict:
 
 
 def sets_out(session: Session, game_id: int) -> list[dict]:
-    # Los de Steam no se saben hasta bajar la lista
-    return [set_out(t) for t in _by_game(session, game_id) if t.total is not None or t.earned]
+    # Los de Steam no se saben hasta bajar la lista: van sin total y la ficha la pide al abrirse
+    return [set_out(t) for t in _by_game(session, game_id)]
 
 
-SOURCES = {"psn": "PlayStation", "steam": "Steam", "gw2": "Guild Wars 2", "warframe": "Warframe", "retro": "RetroAchievements", "ff14": "Lodestone"}
+SOURCES = {"psn": "PlayStation", "steam": "Steam", "gw2": "Guild Wars 2", "warframe": "Warframe", "wow": "World of Warcraft", "wow_forever": "WoW Forever", "retro": "RetroAchievements", "ff14": "Lodestone"}
 
 
 def game_history(session: Session, game_id: int, entry: Optional[Entry] = None) -> dict:
@@ -561,7 +601,7 @@ def game_history(session: Session, game_id: int, entry: Optional[Entry] = None) 
             last.append(g.last_played)
         plays += g.play_count or 0
     for ts in session.exec(select(TrophySet).where(TrophySet.game_id == game_id)).all():
-        if ts.first_on:
+        if ts.first_on and ts.store not in NO_DATES:
             first.append((ts.first_on, "primer trofeo" if ts.store == "psn" else "primer logro"))
         if ts.last_on:
             last.append(ts.last_on)
@@ -620,7 +660,7 @@ def finish_guess(sets: list[TrophySet], last_played: Optional[date], year: Optio
     awards = [t.award_on for t in sets if t.award and fits(t.award_on)]
     if awards:
         return min(awards), "RetroAchievements lo da por terminado ese día"
-    days = [(date.fromisoformat(d)) for t in sets if t.store != "ff14" for d in t.days or {}]
+    days = [(date.fromisoformat(d)) for t in sets if t.store not in MMO for d in t.days or {}]
     days = [d for d in days if fits(d)]
     if days:
         return max(days), "Último trofeo o logro" + (f" de {year}" if year else "")
@@ -680,7 +720,7 @@ def summary(session: Session, recent: int = 8) -> dict:
     """Totales por sitio y lo último que has conseguido."""
     sets = session.exec(select(TrophySet).where(TrophySet.earned > 0)).all()
     stores = []
-    for key in ("psn", "steam", "retro", "ff14"):
+    for key in ("psn", "steam", "retro", *MMO):
         mine = [t for t in sets if t.store == key]
         if mine:
             stores.append(
@@ -700,7 +740,18 @@ def summary(session: Session, recent: int = 8) -> dict:
     return {
         "stores": stores,
         "recent": [
-            {"game_id": t.game_id, "game": games[t.game_id].name, "store": t.store, "name": i["name"], "icon": i["icon"], "type": i["type"], "day": d}
+            {
+                "game_id": t.game_id,
+                "game": games[t.game_id].name,
+                "store": t.store,
+                "set_id": t.id,
+                "url": set_out(t)["url"],
+                "name": i["name"],
+                "icon": i["icon"],
+                "type": i["type"],
+                "day": d,
+                "item": i,
+            }
             for d, t, i in items[:recent]
             if games.get(t.game_id)
         ],

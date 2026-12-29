@@ -223,6 +223,56 @@ def test_steam_private_stops_and_tells(client, engine, monkeypatch):
     assert len(asked) == 1 and client.get("/api/trophies/summary").json()["error"] == "en privado"
 
 
+def test_steam_does_not_wait_for_psn(client, engine, psn, monkeypatch):
+    names = ["Uno", "Dos", "Tres", "Hades"]
+    ids = {n: add(client, n, platform="PC" if n == "Hades" else "PS4") for n in names}
+    psn["sets"] = [psn_title(n, n) for n in names[:3]]
+
+    async def owned():
+        return [{"store_id": "7", "name": "Hades", "minutes": 60}]
+
+    async def steam_list(appid):
+        return [history._item("A", None, None, date(2024, 1, 1), earned=True)]
+
+    monkeypatch.setattr(history, "PAUSE", 0)
+    monkeypatch.setattr(history, "steam_configured", lambda: True)
+    monkeypatch.setattr(stores, "_fetcher", owned)
+    monkeypatch.setitem(history._fetch, "steam_list", steam_list)
+    with Session(engine) as s:
+        asyncio.run(stores.sync_all(s))
+        # Antes de bajar nada, la ficha ya dice que hay logros por pedir
+        assert client.get(f"/api/games/{ids['Hades']}").json()["trophies"][0]["total"] is None
+        turns = [s.get(TrophySet, i).store for i in history._todo(s, 100)]
+        assert sorted(turns[:2]) == ["psn", "steam"] and len(turns) == 4
+    assert client.get(f"/api/games/{ids['Hades']}/trophies").json()[0]["earned"] == 1
+
+
+def test_steam_game_without_achievements_shows_nothing(client, engine, monkeypatch):
+    gid = add(client, "Hades")
+
+    async def owned():
+        return [{"store_id": "7", "name": "Hades", "minutes": 60}]
+
+    async def steam_list(appid):
+        return []
+
+    monkeypatch.setattr(history, "steam_configured", lambda: True)
+    monkeypatch.setattr(stores, "_fetcher", owned)
+    monkeypatch.setitem(history._fetch, "steam_list", steam_list)
+    with Session(engine) as s:
+        asyncio.run(stores.sync_all(s))
+    assert client.get(f"/api/games/{gid}/trophies").json() == []
+    assert client.get(f"/api/games/{gid}").json()["trophies"] == []
+
+
+@pytest.mark.parametrize("text,kind", [("Profile is not public", "público"), ("Forbidden", "STEAM_API_KEY")])
+def test_steam_403_says_why(monkeypatch, text, kind):
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **k: real(transport=httpx.MockTransport(lambda req: httpx.Response(403, text=text))))
+    with pytest.raises(RuntimeError, match=kind):
+        asyncio.run(history.fetch_steam_list("1"))
+
+
 def test_list_that_does_not_exist_is_not_asked_again(client, engine, psn, monkeypatch):
     add(client, "Ico", platform="PS4")
     psn["sets"] = [psn_title("N", "Ico")]

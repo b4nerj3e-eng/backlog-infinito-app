@@ -5,12 +5,12 @@ import json
 from collections import Counter
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import backup, deals, history, notices, stores, version
+from .. import backup, deals, history, mmo_trophies, notices, stores, version
 from ..db import get_session
 from ..models import Copy, Entry, Game, StoreGame, TrophySet
 from ..serialize import game_card, game_detail
@@ -155,8 +155,9 @@ def notices_seen(session: Session = Depends(get_session)):
 
 
 @router.post("/stores/sync")
-async def sync_stores(session: Session = Depends(get_session)):
+async def sync_stores(tasks: BackgroundTasks, session: Session = Depends(get_session)):
     new = await stores.sync_all(session)
+    tasks.add_task(history.fill_lists_blocking)  # las listas de trofeos siguen solas después de responder
     return {"new": new, **new_store_games(session)}
 
 
@@ -232,6 +233,16 @@ async def game_trophies(game_id: int, session: Session = Depends(get_session)):
     """Trofeos y logros uno a uno, por sitio."""
     _game_or_404(session, game_id)
     return await history.lists_for(session, game_id)
+
+
+@router.get("/trophies/{set_id}/items/{item_id}")
+async def trophy_item(set_id: int, item_id: str, session: Session = Depends(get_session)):
+    """Un logro de WoW o FF14 con su descripción, que se pide la primera vez."""
+    ts = session.get(TrophySet, set_id)
+    item = await mmo_trophies.item_detail(session, ts, item_id) if ts else None
+    if not item:
+        raise HTTPException(404, "No existe.")
+    return item
 
 
 @router.delete("/trophies/{set_id}/link")
