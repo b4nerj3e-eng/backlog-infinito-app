@@ -327,6 +327,14 @@ def test_warframe_says_what_to_put(monkeypatch):
     assert len(asked) == 4
 
 
-def test_warframe_id_from_the_pasted_page(client):
-    out = client.put("/api/integrations", json={"warframe_name": '{"user_id":"505875FB1A4D80894A000000","name":"x"}'}).json()
-    assert out["warframe_name"] == "505875fb1a4d80894a000000"
+def test_warframe_id_from_what_is_pasted(client):
+    wid = "505875fb1a4d80894a000000"
+    for text in (
+        f" {wid.upper()} ",
+        f'{{"other":"{"a" * 24}","user_id":"{wid}","name":"x"}}',
+        f"%7B%22user_id%22%3A%22{wid}%22%2C%22name%22%3A%22x%22%7D",
+        f"Sys [Info]: Logged in Tenno123 ({wid})",
+    ):
+        assert client.put("/api/integrations", json={"warframe_name": text}).json()["warframe_name"] == wid
+    assert client.put("/api/integrations", json={"warframe_name": " Tenno123 "}).json()["warframe_name"] == "Tenno123"
+    assert client.put("/api/integrations", json={"warframe_name": "session=" + "z" * 60}).status_code == 422

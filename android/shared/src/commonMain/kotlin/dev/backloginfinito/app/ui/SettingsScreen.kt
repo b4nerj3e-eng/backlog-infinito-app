@@ -546,12 +546,13 @@ private fun OnlineGamesCard() {
       }
     }
     Text(
-      "Warframe ya no busca por nombre. Entra con tu cuenta en warframe.com, abre la página de abajo y pega aquí lo que sale (o solo el «user_id», 24 letras y cifras).",
+      "Warframe ya no busca por nombre: hace falta tu ID de cuenta (24 letras y cifras). En el ordenador, entra con tu cuenta en warframe.com, " +
+        "pulsa F12 y ve a Almacenamiento (o Aplicación) > Cookies. Copia el valor de «user-info» y pégalo aquí. No copies las demás cookies: dan acceso a tu cuenta.",
       color = Palette.textMuted,
       fontSize = 12.sp,
     )
     val links = androidx.compose.ui.platform.LocalUriHandler.current
-    TextButton(onClick = { links.openUri("https://www.warframe.com/api/user-data") }) { Text("Abrir la página con mi ID") }
+    TextButton(onClick = { links.openUri("https://www.warframe.com") }) { Text("Abrir warframe.com") }
     OutlinedTextField(
       hsrUid,
       { hsrUid = it.filter(Char::isDigit) },

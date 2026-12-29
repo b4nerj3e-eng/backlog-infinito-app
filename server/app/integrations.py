@@ -14,7 +14,7 @@ import logging
 import re
 import unicodedata
 from typing import Optional
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 from sqlmodel import Session, select
@@ -844,6 +844,14 @@ async def sync_wow_retail(session: Session) -> dict:
 
 WARFRAME_HOSTS = {"pc": "content", "ps": "content-ps4", "xbox": "content-xb1", "switch": "content-swi"}
 WARFRAME_ID = re.compile(r"(?<![0-9a-f])[0-9a-f]{24}(?![0-9a-f])", re.I)
+
+
+def warframe_id(text: str) -> str:
+    """El ID de cuenta suelto o dentro de lo que se pegue: la cookie «user-info» (a veces codificada) o el EE.log."""
+    text = unquote(text or "").strip()
+    m = re.search(r'user_id\W+([0-9a-f]{24})\b', text, re.I)
+    found = m.group(1) if m else next(iter(WARFRAME_ID.findall(text)), None)
+    return found.lower() if found else text
 
 
 async def fetch_warframe(account: str, platform: str = "pc") -> dict:
