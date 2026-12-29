@@ -451,6 +451,10 @@ private fun TrackerSheet(id: Int, onDismiss: () -> Unit) {
         )
         t.notes?.let { Text(it, color = Palette.textMuted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
         t.profile?.let { ProfileCard(it, color) }
+        val game = t.game
+        if (game != null && t.trophies.isNotEmpty()) {
+          Column(Modifier.padding(vertical = 14.dp)) { TrophiesSection(game.id, t.title, t.trophies, color) }
+        }
         t.plan?.let { plan -> PlanCard(plan, color, update = { block -> update(block) }) }
         Text(
           if (t.kind == "levels") "Toca − / + para cambiar el nivel. Mantén pulsado para editar."

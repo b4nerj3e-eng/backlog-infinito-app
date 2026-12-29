@@ -166,6 +166,8 @@ fun storeLabel(store: String): String =
       "gw2" -> "Guild Wars 2"
       "retro" -> "RetroAchievements"
       "ff14" -> "Lodestone"
+      "wow" -> "World of Warcraft"
+      "wow_forever" -> "WoW Forever"
       else -> it.replaceFirstChar { c -> c.uppercase() }
     }
   }
@@ -501,6 +503,7 @@ data class Tracker(
   val profile: GameProfile? = null,
   /** Plan por fases y paso a paso, si lo tiene. */
   val plan: Plan? = null,
+  val trophies: List<TrophySet> = emptyList(),
 )
 
 @Serializable
@@ -882,6 +885,17 @@ data class Trophy(
   val rarity: Double? = null,
   val earned: Boolean = false,
   val day: String? = null,
+  // Según lo que dé cada sitio
+  val id: String? = null,
+  val points: Int? = null,
+  /** Cuánto llevas y cuánto hace falta. */
+  val progress: List<Int>? = null,
+  val category: String? = null,
+  val reward: String? = null,
+  /** Se puede perder si no se consigue en su momento (lo avisa RetroAchievements). */
+  val missable: Boolean = false,
+  /** La descripción de WoW y FF14 se pide aparte: false = todavía no se ha pedido. */
+  val asked: Boolean = false,
 )
 
 @Serializable data class MonthTrophies(val game: GameCard, val earned: Int = 0)
@@ -912,6 +926,10 @@ data class RecentTrophy(
   val icon: String? = null,
   val type: String? = null,
   val day: String,
+  @SerialName("set_id") val setId: Int? = null,
+  val store: String = "",
+  val url: String? = null,
+  val item: Trophy? = null,
 )
 
 /** Terminado del que solo se sabe el año, con el día que sale de tus trofeos. */

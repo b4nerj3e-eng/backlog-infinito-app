@@ -449,7 +449,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
       }
 
       HistorySection(game)
-      TrophiesSection(game, laneColor, onChange)
+      TrophiesSection(game.id, game.name, game.trophies, laneColor, onChange)
 
       if (game.entry != null && game.inCollection) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

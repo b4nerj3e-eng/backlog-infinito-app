@@ -189,6 +189,9 @@ def tracker_out(session: Session, tracker: Tracker, with_items: bool = False) ->
         src = source_for(out["title"]) or (source_for(game.name) if game else None)
         out["profile"] = load_profile(session, src) if src else None
         out["plan"] = plan
+        from .history import sets_out
+
+        out["trophies"] = sets_out(session, tracker.game_id)
     return out
 
 

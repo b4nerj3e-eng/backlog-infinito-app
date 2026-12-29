@@ -184,10 +184,7 @@ async def sync_ff14(session: Session) -> dict:
     full = parse_lodestone_jobs_full(jobs_page)
     profile = parse_lodestone_profile(main) if main.strip() else {}
     save_profile(session, "ff14", {**profile, "bars": full, "url": LODESTONE.format(id=cid).replace("class_job/", "")})
-    try:
-        await _ff14_achievements(session, cid, tracker.game_id)
-    except Exception as exc:  # los niveles valen aunque fallen los logros
-        log.info("FF14: sin logros (%r)", exc)
+    await _try_achievements("FF14", _ff14_achievements(session, cid, tracker.game_id))
     if not jobs:
         return {"configured": True, "error": "Lodestone no devolvió clases (¿perfil privado?)."}
     by_alias: dict[str, dict] = {}
@@ -260,6 +257,14 @@ async def _ff14_achievements(session: Session, cid: str, game_id: int) -> None:
     history._save_items(ts, new + list(old.values()))
     ts.earned = got["total"] or ts.earned
     session.add(ts)
+
+
+async def _try_achievements(what: str, work) -> None:
+    """Lo demás vale aunque fallen los logros."""
+    try:
+        await work
+    except Exception as exc:
+        log.info("%s: sin logros (%r)", what, exc)
 
 
 # ---------------------------------------------------------------- Guild Wars 2
@@ -464,6 +469,9 @@ async def sync_gw2(session: Session) -> dict:
     data = await _fetch["gw2"]()
     save_profile(session, "gw2", gw2_profile(data))
     _gw2_hours(session, tracker, data)
+    from . import mmo_trophies
+
+    await _try_achievements("GW2", mmo_trophies.sync_gw2(session, tracker.game_id))
     progress = gw2_season_progress(data)
     updated = 0
     for item in _items(session, tracker):
@@ -717,6 +725,10 @@ async def sync_wow(session: Session) -> dict:
             ],
         },
     )
+    from . import mmo_trophies
+
+    slugs = [quote("-".join(c["name"].split()[:2]).lower()) for c in ok]
+    await _try_achievements("WoW Forever", mmo_trophies.sync_wow(session, "wow_forever", slugs, tracker.game_id))
     updated, missing = 0, []
     for item in items:
         c = by_name.get(_norm(item.name))
@@ -799,6 +811,10 @@ async def sync_wow_retail(session: Session) -> dict:
             ],
         },
     )
+    from . import mmo_trophies
+
+    slugs = [mmo_trophies.character_slug(slugify(c.get("realm") or "sanguino"), c["name"]) for c in ok]
+    await _try_achievements("WoW", mmo_trophies.sync_wow(session, "wow", slugs, tracker.game_id))
     updated, missing = 0, []
     for c in data:
         if c.get("error"):
@@ -894,6 +910,9 @@ async def sync_warframe(session: Session) -> dict:
         session.flush()
         apply_playtime(session)
     info = (data.get("Results") or [{}])[0]
+    from . import mmo_trophies
+
+    await _try_achievements("Warframe", mmo_trophies.sync_warframe(session, game_id, info.get("ChallengeProgress") or []))
     return {"configured": True, "updated": 0, "mastery": info.get("PlayerLevel")}
 
 
