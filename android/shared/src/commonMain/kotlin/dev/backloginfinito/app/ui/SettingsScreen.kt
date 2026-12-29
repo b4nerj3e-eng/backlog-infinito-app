@@ -28,6 +28,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import dev.backloginfinito.app.data.IntegrationsBody
 import dev.backloginfinito.app.data.IntegrationsOut
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -534,7 +535,7 @@ private fun OnlineGamesCard() {
     OutlinedTextField(
       warframe,
       { warframe = it },
-      label = { Text("Warframe: tu nombre en el juego") },
+      label = { Text("Warframe: tu ID de cuenta") },
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
     )
@@ -545,10 +546,13 @@ private fun OnlineGamesCard() {
       }
     }
     Text(
-      "Warframe da tu perfil público sin clave: rango de maestría, horas y misiones. Se actualiza al cerrar sesión en el juego.",
+      "Warframe ya no busca por nombre: hace falta tu ID de cuenta (24 letras y cifras). En el ordenador, entra con tu cuenta en warframe.com, " +
+        "pulsa F12 y ve a Almacenamiento (o Aplicación) > Cookies. Copia el valor de «user-info» y pégalo aquí. No copies las demás cookies: dan acceso a tu cuenta.",
       color = Palette.textMuted,
       fontSize = 12.sp,
     )
+    val links = androidx.compose.ui.platform.LocalUriHandler.current
+    TextButton(onClick = { links.openUri("https://www.warframe.com") }) { Text("Abrir warframe.com") }
     OutlinedTextField(
       hsrUid,
       { hsrUid = it.filter(Char::isDigit) },
@@ -556,6 +560,11 @@ private fun OnlineGamesCard() {
       singleLine = true,
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
       modifier = Modifier.fillMaxWidth(),
+    )
+    Text(
+      "Son 9 cifras, abajo a la izquierda en el juego; en Europa empieza por 7. No es el ID de tu cuenta de HoYoverse ni el de HoYoLAB.",
+      color = Palette.textMuted,
+      fontSize = 12.sp,
     )
     Button(
       enabled = !busy,

@@ -287,3 +287,54 @@ def test_sync_retroachievements(client, monkeypatch):
         assert retro.retro_line(r) == "Logros 23/60 · jugado el 21/12 · Capítulo 12"
     finally:
         get_settings.cache_clear()
+
+
+def _warframe_http(monkeypatch, answers):
+    """Simula Warframe: {servidor: (código, json)} y apunta lo que se le pide."""
+    import httpx
+
+    asked, real = [], httpx.AsyncClient
+
+    def handler(req):
+        asked.append((req.url.host.split(".")[0], dict(req.url.params)))
+        code, body = answers.get(asked[-1][0], (409, None))
+        return httpx.Response(code, json=body)
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **k: real(transport=httpx.MockTransport(handler)))
+    return asked
+
+
+def test_warframe_by_account_id_on_any_platform(monkeypatch):
+    import asyncio
+
+    asked = _warframe_http(monkeypatch, {"content-ps4": (200, {"Results": [{"PlayerLevel": 9}]})})
+    data = asyncio.run(integrations.fetch_warframe("505875FB1A4D80894A000000", "pc"))
+    assert data["Results"][0]["PlayerLevel"] == 9
+    assert asked == [(h, {"playerId": "505875fb1a4d80894a000000"}) for h in ("content", "content-ps4")]
+
+
+def test_warframe_says_what_to_put(monkeypatch):
+    import asyncio
+
+    import pytest
+
+    asked = _warframe_http(monkeypatch, {})
+    with pytest.raises(RuntimeError, match="ID de cuenta"):
+        asyncio.run(integrations.fetch_warframe("Tenno123"))
+    assert asked == []
+    with pytest.raises(RuntimeError, match="copiado entero"):
+        asyncio.run(integrations.fetch_warframe("505875fb1a4d80894a000000"))
+    assert len(asked) == 4
+
+
+def test_warframe_id_from_what_is_pasted(client):
+    wid = "505875fb1a4d80894a000000"
+    for text in (
+        f" {wid.upper()} ",
+        f'{{"other":"{"a" * 24}","user_id":"{wid}","name":"x"}}',
+        f"%7B%22user_id%22%3A%22{wid}%22%2C%22name%22%3A%22x%22%7D",
+        f"Sys [Info]: Logged in Tenno123 ({wid})",
+    ):
+        assert client.put("/api/integrations", json={"warframe_name": text}).json()["warframe_name"] == wid
+    assert client.put("/api/integrations", json={"warframe_name": " Tenno123 "}).json()["warframe_name"] == "Tenno123"
+    assert client.put("/api/integrations", json={"warframe_name": "session=" + "z" * 60}).status_code == 422
