@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -186,7 +187,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
     app.run { onChange(app.api.patchEntry(game.id, body)) }
   }
 
-  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+  SelectionContainer { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     // Cabecera
     Box(Modifier.fillMaxWidth().height(350.dp)) {
       val bg = game.backgroundUrl ?: game.screenshots.firstOrNull()
@@ -580,7 +581,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
     }
     // La ficha no lleva barra flotante: basta con el hueco de la del sistema
     Spacer(Modifier.navigationBarsPadding().height(8.dp))
-  }
+  } }
 
   if (finishDialog) {
     val lane = game.lane

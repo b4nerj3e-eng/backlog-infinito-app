@@ -664,7 +664,6 @@ data class IntegrationsOut(
   @SerialName("wow_realm") val wowRealm: String = "",
   @SerialName("wow_retail_characters") val wowRetailCharacters: String = "",
   @SerialName("warframe_name") val warframeName: String = "",
-  @SerialName("warframe_platform") val warframePlatform: String = "pc",
   @SerialName("hsr_uid") val hsrUid: String = "",
   val gw2: Boolean = false,
   val blizzard: Boolean = false,
@@ -687,7 +686,6 @@ data class IntegrationsBody(
   @SerialName("wow_realm") val wowRealm: String,
   @SerialName("wow_retail_characters") val wowRetailCharacters: String,
   @SerialName("warframe_name") val warframeName: String? = null,
-  @SerialName("warframe_platform") val warframePlatform: String? = null,
   @SerialName("hsr_uid") val hsrUid: String? = null,
 )
 
