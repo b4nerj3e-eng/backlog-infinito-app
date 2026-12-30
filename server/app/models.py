@@ -206,6 +206,10 @@ class StoreGame(SQLModel, table=True):
     platform: Optional[str] = None
     # Horas jugadas según la tienda y juego de la colección al que corresponde.
     playtime_minutes: Optional[int] = None
+    # Hasta qué minuto de `playtime_minutes` ya se ha tenido en cuenta para proponer sesiones.
+    seen_minutes: Optional[int] = None
+    # Minutos de las dos últimas semanas (solo Steam)
+    recent_minutes: Optional[int] = None
     game_id: Optional[int] = Field(default=None, index=True)
     # Primer y último día que jugaste y cuántas veces lo abriste, según la tienda (Steam no da las veces)
     first_played: Optional[date] = None

@@ -11,7 +11,7 @@ from .catalog import estimate_hours, own_estimate, remaining_hours
 from .deals import deal_out
 from .stores import store_playtime
 from .lanes import Schedule, ScheduledItem, find_clashes
-from .models import Copy, Entry, Game, GameList, Lane, LaneItem, ListItem, Subgenre
+from .models import Copy, Entry, Game, GameList, Lane, LaneItem, ListItem, PlaySession, Subgenre, Tracker
 from .platforms import igdb_platforms
 
 
@@ -135,6 +135,7 @@ def game_detail(session: Session, game: Game) -> dict:
             "lists": lists,
             "lane": lane_info,
             "place": _place(session, game.id, entry),
+            **_mine(session, game.id, entry),
             "deal": deal_out(game),
         }
     )
@@ -157,6 +158,16 @@ def _place(session: Session, game_id: int, entry) -> Optional[str]:
     from .place import current_place
 
     return current_place(session, game_id, entry)
+
+
+def _mine(session: Session, game_id: int, entry) -> dict:
+    """`mine`: es tuyo aunque no esté en la colección (Relleno, Reserva…), así que se le puede apuntar tiempo."""
+    roles = {gl.role for gl in session.exec(select(GameList).join(ListItem, ListItem.list_id == GameList.id).where(ListItem.game_id == game_id)).all()}
+    relleno = "relleno" in roles or session.exec(select(Tracker).where(Tracker.game_id == game_id)).first() is not None
+    place = _place(session, game_id, entry)
+    # Sin ficha propia (WoW Forever) las horas solo están en las sesiones
+    logged = sum(session.exec(select(PlaySession.minutes).where(PlaySession.game_id == game_id, PlaySession.confirmed == True)).all())  # noqa: E712
+    return {"logged_hours": round(logged / 60, 1), "relleno": relleno, "mine": relleno or bool(entry and entry.in_collection) or place not in (None, "wishlist")}
 
 
 def _active(session: Session) -> list[int]:

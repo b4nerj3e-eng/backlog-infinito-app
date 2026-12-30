@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from .. import app_settings, history
+from .. import app_settings, history, stores
 from .. import sessions as ps
 from ..catalog import only_year_known
 from ..db import get_session
@@ -59,6 +59,32 @@ def pending_sessions(session: Session = Depends(get_session)):
         select(PlaySession).where(PlaySession.confirmed == False).order_by(PlaySession.day.desc())  # noqa: E712
     ).all()
     return [ps.session_out(session, r) for r in rows]
+
+
+def _check_out(session: Session, errors: list[str], syncing: bool = False) -> dict:
+    return {
+        "steam": stores.steam_configured(),
+        "psn": stores.psn_configured(),
+        "syncing": syncing,
+        "errors": errors,
+        "games": ps.check_played(session),
+    }
+
+
+@router.get("/sessions/check")
+def played_check(session: Session = Depends(get_session)):
+    """Lo jugado esta semana según las tiendas frente a lo apuntado, sin volver a preguntarles."""
+    return _check_out(session, [])
+
+
+@router.post("/sessions/check")
+async def check_now(session: Session = Depends(get_session)):
+    """Pregunta ahora a Steam y PlayStation y compara con lo apuntado."""
+    from .. import integrations
+
+    if integrations.status.get("running"):  # dos a la vez propondrían lo mismo dos veces
+        return _check_out(session, [], syncing=True)
+    return _check_out(session, await stores.sync_hours(session))
 
 
 @router.post("/sessions", status_code=201)

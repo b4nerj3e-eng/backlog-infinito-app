@@ -1341,6 +1341,7 @@ private fun PlanTargetRow(tg: PlanTargetOut, highlight: Boolean, color: Color, o
 private fun TodayPanel(rows: List<dev.backloginfinito.app.data.TodayRow>, onOpenTracker: (Int) -> Unit, onChanged: (List<dev.backloginfinito.app.data.TodayRow>) -> Unit) {
   val app = LocalApp.current
   var logFor by remember { mutableStateOf<dev.backloginfinito.app.data.TodayRow?>(null) }
+  var checking by remember { mutableStateOf(false) }
   logFor?.let { r -> LogSessionDialog(r.gameId!!, r.game, onDismiss = { logFor = null }) }
   val done = rows.count { it.done }
   Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1358,6 +1359,8 @@ private fun TodayPanel(rows: List<dev.backloginfinito.app.data.TodayRow>, onOpen
       }
     }
     PendingSessions()
+    if (checking) PlayedCheckDialog { checking = false }
+    MoreLink("Comprobar lo jugado", Palette.accent) { checking = true }
     if (rows.none { it.kind == "backlog" }) {
       Text(
         "Marca en Carriles el juego (o los juegos) que tienes entre manos con «Jugando ahora» y saldrán aquí.",

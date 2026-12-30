@@ -797,8 +797,10 @@ def test_sessions_years_reserva_releases(client, engine):
 
     # Propuesta desde tiendas
     with Session(engine) as s:
-        ps.record_store_deltas(s, {gid: 600})
-        ps.record_store_deltas(s, {gid: 660})
+        from app.models import StoreGame
+
+        s.add(StoreGame(store="steam", store_id="1", name="X", game_id=gid, playtime_minutes=660, seen_minutes=600))
+        ps.record_store_deltas(s)
         s.commit()
     pend = client.get("/api/sessions/pending").json()
     assert pend[0]["minutes"] == 60 and pend[0]["confirmed"] is False
