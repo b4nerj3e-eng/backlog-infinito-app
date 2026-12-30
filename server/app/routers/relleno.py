@@ -580,9 +580,11 @@ def patch_step(step_id: int, body: StepPatch, session: Session = Depends(get_ses
     step = session.get(PlanStep, step_id)
     if not step:
         raise HTTPException(404, "No existe ese paso.")
-    from ..plans import set_step
+    from ..plans import complete_step
 
-    set_step(session, step, body.done)
+    complete_step(session, step, body.done)
+    session.flush()
+    auto_goals(session)
     session.commit()
     return tracker_out(session, _tracker(session, step.tracker_id), with_items=True)
 
@@ -601,14 +603,16 @@ def patch_target(target_id: int, body: TargetPatch, session: Session = Depends(g
     if not t:
         raise HTTPException(404, "No existe.")
     data = body.model_dump(exclude_unset=True)
-    if data.get("done") is not None and data["done"] != t.done:
-        from ..plans import target_steps
-
-        target_steps(session, t, data["done"])
-    for key in ("done", "order", "target"):
+    for key in ("order", "target"):
         if key in data:
             setattr(t, key, data[key])
     session.add(t)
+    if data.get("done") is not None:
+        from ..plans import complete_target
+
+        complete_target(session, t, data["done"])
+    session.flush()
+    auto_goals(session)
     session.commit()
     phase = session.get(PlanPhase, t.phase_id)
     return tracker_out(session, _tracker(session, phase.tracker_id), with_items=True)

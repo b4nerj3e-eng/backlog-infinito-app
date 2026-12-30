@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from typing import Optional
 
 from sqlmodel import Session, select
@@ -66,9 +66,9 @@ def add_session(
     if plan_step:
         step = _next_step(session, game_id)
         if step:
-            step.done = True
-            step.done_at = datetime.now(timezone.utc).replace(microsecond=0)
-            session.add(step)
+            from .plans import complete_step
+
+            complete_step(session, step, True)
             if not note:
                 note = " · ".join(x for x in (f"Paso {step.number}", step.who, step.text) if x)
     s = PlaySession(game_id=game_id, day=day or date.today(), minutes=max(minutes, 0), note=note, added_hours=add)

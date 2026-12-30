@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import io
 import re
-from datetime import date, datetime, timezone
+from datetime import datetime
 from typing import Optional
 
 from openpyxl import load_workbook
@@ -117,12 +117,6 @@ def set_step(session: Session, step: PlanStep, done: bool, by: Optional[str] = N
     session.add(step)
 
 
-def reopen_steps(session: Session, tracker_id: int, by: str) -> None:
-    for s in _steps(session, tracker_id):
-        if s.done and s.closed_by == by:
-            set_step(session, s, False)
-
-
 def level_steps(session: Session, item: TrackerItem, old: Optional[int], new: Optional[int]) -> None:
     """Al llegar un personaje al nivel de un paso, el paso queda hecho; si se corrige a la baja, se reabre."""
     steps = _steps(session, item.tracker_id)
@@ -164,44 +158,64 @@ def sync_steps_once(session: Session) -> None:
     session.commit()
 
 
-def target_steps(session: Session, target: PlanTarget, done: bool) -> None:
-    """Marcar un personaje como hecho en una fase cierra sus pasos de esa fase; desmarcarlo los reabre."""
-    phase = session.get(PlanPhase, target.phase_id)
-    by = f"fase:{target.id}"
-    if not done:
-        reopen_steps(session, phase.tracker_id, by)
+def set_item_level(session: Session, item: TrackerItem, level: Optional[int]) -> None:
+    from .today import record_level_change
+
+    old, item.level = item.level, level
+    item.updated_at = utcnow()
+    session.add(item)
+    record_level_change(session, item, old, level)
+    level_steps(session, item, old, level)
+
+
+def _raise_to(session: Session, row: PlanStep | PlanTarget, item: Optional[TrackerItem], goal: Optional[int]) -> None:
+    """Completar un objetivo de nivel pone al personaje en ese nivel (nunca lo baja)."""
+    if item is None or goal is None or (item.level or 0) >= goal:
         return
-    items = list(_items(session, phase.tracker_id).values())
+    row.prev_level = item.level or 0
+    session.add(row)
+    set_item_level(session, item, goal)
+
+
+def _restore(session: Session, row: PlanStep | PlanTarget, item: Optional[TrackerItem], goal: Optional[int]) -> None:
+    """Al deshacerlo vuelve el nivel de antes, salvo que desde entonces haya cambiado."""
+    prev, row.prev_level = row.prev_level, None
+    session.add(row)
+    if item is not None and prev is not None and item.level == goal:
+        set_item_level(session, item, prev)
+
+
+def complete_step(session: Session, step: PlanStep, done: bool) -> None:
+    """Marca (o desmarca) un paso a mano y deja al personaje en el nivel que toca."""
+    if step.done == done:
+        return
+    set_step(session, step, done)
+    item = _item_named(list(_items(session, step.tracker_id).values()), step.who)
+    (_raise_to if done else _restore)(session, step, item, step_level(step))
+
+
+def complete_target(session: Session, target: PlanTarget, done: bool) -> None:
+    """Marcar un personaje como hecho en una fase cierra sus pasos de esa fase y lo pone en su nivel."""
+    if target.done == done:
+        return
+    target.done = done
+    session.add(target)
+    phase = session.get(PlanPhase, target.phase_id)
+    items = _items(session, phase.tracker_id)
+    by = f"fase:{target.id}"
     for s in _steps(session, phase.tracker_id):
+        if not done:
+            if s.done and s.closed_by == by:
+                set_step(session, s, False)
+            continue
         number = re.search(r"\d+", s.phase or "")
         if s.done or not number or int(number.group()) != phase.number:
             continue
-        who = _item_named(items, s.who)
+        who = _item_named(list(items.values()), s.who)
         if who and who.id == target.item_id:
             set_step(session, s, True, by)
-
-
-def today_step(session: Session, tracker_id: int, done: bool) -> None:
-    """El objetivo diario es el siguiente paso: al marcarlo se cierra (si hoy no se ha cerrado ya otro)."""
-    by = f"hoy:{tracker_id}"
-    if not done:
-        today = date.today()
-        for s in _steps(session, tracker_id):
-            if s.done and s.closed_by == by and _local_day(s.done_at) == today:
-                set_step(session, s, False)
-        return
-    steps = _steps(session, tracker_id)
-    if any(s.done and _local_day(s.done_at) == date.today() for s in steps):
-        return
-    nxt = next((s for s in steps if not s.done), None)
-    if nxt:
-        set_step(session, nxt, True, by)
-
-
-def _local_day(at: Optional[datetime]) -> Optional[date]:
-    if at is None:
-        return None
-    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone().date()
+    goal = target.target if target.target is not None else phase.target
+    (_raise_to if done else _restore)(session, target, items.get(target.item_id), goal)
 
 
 def plan_out(session: Session, tracker: Tracker) -> Optional[dict]:

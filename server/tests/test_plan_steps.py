@@ -1,4 +1,4 @@
-"""El paso a paso se cierra solo desde la lista de hoy, la fase o el nivel del personaje."""
+"""El paso a paso y el nivel del personaje van siempre a la par."""
 from datetime import timedelta
 
 import pytest
@@ -47,37 +47,72 @@ def _today(client, tid, done=True):
     return next(r for r in rows if r["key"] == f"tracker:{tid}")
 
 
+def _target(client, tid, done=True):
+    client.patch(f"/api/plan-targets/{_state(client, tid)[2]['id']}", json={"done": done})
+
+
+def _step(client, tid, done=True, number=12):
+    steps = client.get(f"/api/trackers/{tid}").json()["plan"]["steps"]
+    client.patch(f"/api/plan-steps/{next(s['id'] for s in steps if s['number'] == number)}", json={"done": done})
+
+
+def _session(client, tid):
+    from app.sessions import add_session
+
+    with Session(db.get_engine()) as s:
+        add_session(s, client.get(f"/api/trackers/{tid}").json()["game"]["id"], 60, plan_step=True)
+
+
 ACTIONS = {
-    "hoy": lambda c, tid, ids: _today(c, tid),
-    "fila": lambda c, tid, ids: c.patch(f"/api/plan-targets/{_state(c, tid)[2]['id']}", json={"done": True}),
+    "fila": lambda c, tid, ids: _target(c, tid),
+    "paso": lambda c, tid, ids: _step(c, tid),
+    "sesion": lambda c, tid, ids: _session(c, tid),
     "nivel": lambda c, tid, ids: c.patch(f"/api/tracker-items/{ids['SanaSana']}", json={"level": 10}),
 }
 
 
-@pytest.mark.parametrize("order", [("hoy", "fila", "nivel"), ("nivel", "fila", "hoy"), ("fila", "hoy", "nivel"), ("fila", "nivel", "hoy")])
-def test_any_order_closes_only_that_step(client, wow, order):
+@pytest.mark.parametrize("action", list(ACTIONS))
+def test_goal_and_level_always_agree(client, wow, action):
+    """Completar el objetivo sube el nivel, y subir el nivel completa el objetivo."""
     tid, ids = wow
-    for name in order:
-        ACTIONS[name](client, tid, ids)
-        assert _state(client, tid)[:2] == ([12], "Petrolina"), name
-    row = _state(client, tid)[2]
-    assert row["done"] and not row["next"] and row["order"] is None and row["step_text"] is None
+    ACTIONS[action](client, tid, ids)
+    done, nxt, row = _state(client, tid)
+    assert done == [12] and nxt == "Petrolina"
+    assert row["level"] == 10 and row["done"] and not row["next"] and row["order"] is None
+    for other in ("fila", "paso", "nivel"):  # repetirlo desde otro sitio no cierra nada más
+        ACTIONS[other](client, tid, ids)
+        assert _state(client, tid)[:2] == ([12], "Petrolina"), other
+    assert _state(client, tid)[2]["level"] == 10
 
 
-def test_today_undo_reopens(client, wow):
+def test_today_is_only_progress(client, wow):
+    """La marca diaria dice «hoy he avanzado»: ni completa el paso ni cambia el nivel."""
     tid, _ = wow
-    row = _today(client, tid)
-    assert row["done"] and row["goal"].startswith("Paso 12")  # sigue saliendo el que has hecho
-    assert not _today(client, tid, False)["done"]
-    assert _state(client, tid)[:2] == ([], "SanaSana")
+    for done in (True, False):
+        assert _today(client, tid, done)["done"] is done
+        steps, nxt, row = _state(client, tid)
+        assert (steps, nxt, row["level"], row["done"]) == ([], "SanaSana", 6, False)
 
 
-def test_row_undo_reopens(client, wow):
-    tid, _ = wow
-    target = _state(client, tid)[2]["id"]
-    client.patch(f"/api/plan-targets/{target}", json={"done": True})
-    client.patch(f"/api/plan-targets/{target}", json={"done": False})
-    assert _state(client, tid)[:2] == ([], "SanaSana")
+@pytest.mark.parametrize("mark", [_target, _step])
+def test_undo_restores_level(client, wow, mark):
+    tid, ids = wow
+    mark(client, tid)
+    mark(client, tid, False)
+    steps, nxt, row = _state(client, tid)
+    assert (steps, nxt, row["level"], row["done"]) == ([], "SanaSana", 6, False)
+    # Si después ha subido más, deshacer no le quita niveles
+    mark(client, tid)
+    client.patch(f"/api/tracker-items/{ids['SanaSana']}", json={"level": 11})
+    mark(client, tid, False)
+    assert _state(client, tid)[2]["level"] == 11
+
+
+def test_goal_never_lowers_level(client, wow):
+    tid, ids = wow
+    client.patch(f"/api/tracker-items/{ids['SanaSana']}", json={"level": 12})
+    _target(client, tid)
+    assert _state(client, tid)[2]["level"] == 12
 
 
 def test_level_steps(client, wow):
