@@ -233,9 +233,15 @@ data class GameDetail(
   val lists: List<ListRef> = emptyList(),
   /** Dónde está: lane:C2 | list:3 | wishlist | null. */
   val place: String? = null,
+  /** Es tuyo aunque no esté en la colección (Relleno, Reserva…): se le puede apuntar tiempo. */
+  @SerialName("mine") val listed: Boolean = false,
+  val relleno: Boolean = false,
   val lane: LaneRef? = null,
   val deal: Deal? = null,
-)
+) {
+  val mine: Boolean
+    get() = inCollection || listed
+}
 
 @Serializable
 data class SearchResult(
@@ -731,6 +737,35 @@ data class SessionsOut(
   val sessions: List<PlaySessionOut> = emptyList(),
   @SerialName("total_minutes") val totalMinutes: Int? = null,
   @SerialName("next_step") val nextStep: String? = null,
+)
+
+/** Lo jugado esta semana según Steam y PlayStation frente a lo apuntado. */
+@Serializable
+data class PlayedCheck(
+  val steam: Boolean = false,
+  val psn: Boolean = false,
+  val syncing: Boolean = false,
+  val errors: List<String> = emptyList(),
+  val games: List<PlayedGame> = emptyList(),
+)
+
+@Serializable data class GameRef(val id: Int, val name: String)
+
+@Serializable
+data class PlayedGame(
+  /** Sin él, es un juego de la tienda sin enlazar con ninguno tuyo. */
+  @SerialName("game_id") val gameId: Int? = null,
+  @SerialName("store_game_id") val storeGameId: Int? = null,
+  val suggested: GameRef? = null,
+  val stores: List<String> = emptyList(),
+  val name: String,
+  @SerialName("last_played") val lastPlayed: String,
+  @SerialName("logged_day") val loggedDay: Int = 0,
+  val pending: List<PlaySessionOut> = emptyList(),
+  /** Minutos de las dos últimas semanas según Steam, los apuntados en ellas y los que faltan. */
+  val recent: Int? = null,
+  @SerialName("logged_recent") val loggedRecent: Int = 0,
+  val missing: Int = 0,
 )
 
 @Serializable

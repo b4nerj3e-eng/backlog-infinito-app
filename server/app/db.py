@@ -107,6 +107,9 @@ def _add_missing_columns(engine) -> None:
                 if column.name not in existing and column.nullable:
                     ddl = column.type.compile(dialect=engine.dialect)
                     conn.exec_driver_sql(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {ddl}')
+                    if (table.name, column.name) == ("storegame", "seen_minutes"):
+                        # Lo leído hasta ahora ya cuenta como visto: solo se propone lo que juegues desde aquí
+                        conn.exec_driver_sql("UPDATE storegame SET seen_minutes = playtime_minutes")
 
 
 def get_session() -> Iterator[Session]:

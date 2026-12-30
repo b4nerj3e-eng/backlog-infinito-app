@@ -18,6 +18,8 @@ from .models import StoreGame, TrophySet, utcnow
 log = logging.getLogger(__name__)
 STEAM_OWNED = "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"
 STEAM_LAST_PLAYED = "https://api.steampowered.com/IPlayerService/ClientGetLastPlayedTimes/v1/"
+# Totales de toda la cuenta del juego, se juegue donde se juegue: ya incluyen lo de Steam y PlayStation
+ACCOUNT_STORES = ("warframe", "gw2")
 # Steam devuelve a veces fechas de 1970 (o casi) cuando no sabe cuándo jugaste
 _STORES_EPOCH = date(2003, 9, 1)
 
@@ -59,17 +61,36 @@ async def fetch_steam_owned() -> list[dict]:
         )
         resp.raise_for_status()
         games = (resp.json().get("response") or {}).get("games") or []
+        free = await _steam_free_games(http, {g["appid"] for g in games})
         first = await _steam_first_played(http, s.steam_api_key)
     return [
         {
             "store_id": str(g["appid"]),
             "name": g.get("name") or f"App {g['appid']}",
             "minutes": g.get("playtime_forever"),
+            "recent": g.get("playtime_2weeks") or 0,
+            "free": g in free,
             "first": day_of(first.get(g["appid"])),
             "last": day_of(g.get("rtime_last_played")),
         }
-        for g in games
+        for g in games + free
     ]
+
+
+async def _steam_free_games(http: httpx.AsyncClient, owned: set[int]) -> list[dict]:
+    """Los gratuitos a los que has jugado, que no salen con los comprados. Si falla, se sigue sin ellos."""
+    s = get_settings()
+    try:
+        resp = await http.get(
+            STEAM_OWNED,
+            params={"key": s.steam_api_key, "steamid": s.steam_id, "include_appinfo": 1, "include_played_free_games": 1},
+        )
+        resp.raise_for_status()
+        games = (resp.json().get("response") or {}).get("games") or []
+        return [g for g in games if g["appid"] not in owned and g.get("playtime_forever")]
+    except Exception as exc:
+        log.info("Steam no da los juegos gratuitos: %r", type(exc).__name__)
+        return []
 
 
 async def _steam_first_played(http: httpx.AsyncClient, key: str) -> dict[int, int]:
@@ -280,6 +301,22 @@ async def sync_all(session: Session) -> int:
     return new
 
 
+async def sync_hours(session: Session) -> list[str]:
+    """Solo las horas de Steam y PlayStation, al momento. Propone también los ratos cortos. Devuelve los fallos."""
+    from .sessions import record_store_deltas
+
+    errors = []
+    for sync in (sync_steam, sync_psn):
+        status["last_error"] = None
+        await sync(session)
+        if status["last_error"]:
+            errors.append(status["last_error"])
+    status["last_error"] = errors[0] if errors else None
+    record_store_deltas(session, min_minutes=1)
+    session.commit()
+    return errors
+
+
 async def sync_steam(session: Session) -> int:
     """Guarda los juegos nuevos. La primera vez todo cuenta como ya visto. Devuelve cuántos nuevos hay."""
     if _fetcher is None and not steam_configured():
@@ -296,10 +333,11 @@ async def sync_steam(session: Session) -> int:
     for g in owned:
         row = rows.get(g["store_id"])
         if row is None:
-            row = StoreGame(store="steam", store_id=g["store_id"], name=g["name"], baseline=first_time)
-            new += 0 if first_time else 1
+            row = StoreGame(store="steam", store_id=g["store_id"], name=g["name"], baseline=first_time or bool(g.get("free")))
+            new += 0 if row.baseline else 1
         if g.get("minutes") is not None:
             row.playtime_minutes = int(g["minutes"])
+        row.recent_minutes = g.get("recent")
         _set_dates(row, g)
         session.add(row)
     session.flush()
@@ -352,16 +390,6 @@ def _platforms(session: Session) -> dict[int, set[str]]:
     return out
 
 
-def _forget_deltas(session: Session, game_ids: set[int]) -> None:
-    """Enlazar suma de golpe horas antiguas: sin esto se propondrían como sesión de hoy."""
-    from . import app_settings
-
-    raw = app_settings.get_value(session, "playtime_snapshot")
-    if raw and game_ids:
-        snap = {k: v for k, v in json.loads(raw).items() if int(k) not in game_ids}
-        app_settings.set_value(session, "playtime_snapshot", json.dumps(snap))
-
-
 def link_store_games(session: Session) -> None:
     """Enlaza cada juego de la tienda con el de tu colección que se llama igual.
 
@@ -382,7 +410,6 @@ def link_store_games(session: Session) -> None:
             loose.setdefault(loose_name(game.name), set()).add(game.id)
     platforms = _platforms(session)
     refused = _not_same(session)
-    linked = set()
     for sg in loose_rows:
         gid = exact.get(normalize_name(sg.name)) if normalize_name(sg.name) else None
         if gid is None:
@@ -394,9 +421,7 @@ def link_store_games(session: Session) -> None:
             continue
         sg.game_id = gid
         session.add(sg)
-        linked.add(gid)
     session.flush()
-    _forget_deltas(session, linked)
 
 
 # Palabras que no ayudan a saber si dos nombres son el mismo juego
@@ -466,8 +491,8 @@ def link(session: Session, sg: StoreGame, game_id: int) -> None:
     entry = get_or_create_entry(session, session.get(Game, game_id))
     entry.playtime_source = None
     session.add(entry)
+    sg.seen_minutes = sg.playtime_minutes  # las horas antiguas no son una sesión de hoy
     session.flush()
-    _forget_deltas(session, {game_id})
     apply_playtime(session)
     from . import history
 
@@ -492,19 +517,35 @@ def unlink(session: Session, game_id: int) -> None:
         entry.hours_played = 0
         session.add(entry)
     session.flush()
-    _forget_deltas(session, {game_id})
 
 
-def _playtime_by_game(session: Session) -> dict[int, tuple[list[str], int]]:
-    """Horas de tienda por juego, sumando si lo tienes en varias (p. ej. Steam y PlayStation)."""
-    out: dict[int, tuple[list[str], int]] = {}
+def suggest_game(session: Session, sg: StoreGame):
+    """El juego de tu colección que más se parece a uno de la tienda sin enlazar, o None."""
+    from .catalog import hidden_game_ids, loose_name
+    from .models import Entry, Game
+
+    refused = _not_same(session)
+    skip = hidden_game_ids(session)
+    key = loose_name(sg.name)
+    rows = session.exec(select(Game).join(Entry, Entry.game_id == Game.id).where(Entry.wishlist == False)).all()  # noqa: E712
+    scored = [(_likeness(key, loose_name(g.name)), -g.id, g) for g in rows if g.id not in skip and f"{sg.id}:{g.id}" not in refused]
+    best = max(scored, key=lambda t: t[:2], default=None)
+    return best[2] if best and best[0] >= 0.6 else None
+
+
+def _total(rows: list[StoreGame], minutes: Callable[[StoreGame], int]) -> int:
+    """Minutos de un juego: se suman las tiendas, salvo que haya un total de la cuenta, que ya las incluye."""
+    account = sum(minutes(r) for r in rows if r.store in ACCOUNT_STORES)
+    return max(account, sum(minutes(r) for r in rows if r.store not in ACCOUNT_STORES))
+
+
+def _playtime_by_game(session: Session) -> dict[int, list[StoreGame]]:
+    """Lo que tiene cada juego en las tiendas, con sus horas."""
+    out: dict[int, list[StoreGame]] = {}
     for sg in session.exec(
         select(StoreGame).where(StoreGame.game_id != None, StoreGame.playtime_minutes != None)  # noqa: E711
     ).all():
-        stores_, minutes = out.get(sg.game_id, ([], 0))
-        if sg.store not in stores_:
-            stores_ = stores_ + [sg.store]
-        out[sg.game_id] = (stores_, minutes + sg.playtime_minutes)
+        out.setdefault(sg.game_id, []).append(sg)
     return out
 
 
@@ -531,15 +572,11 @@ def fill_platforms_from_stores(session: Session) -> int:
     return changed
 
 
-def _last_played(session: Session) -> dict[int, date]:
-    out: dict[int, date] = {}
-    for sg in session.exec(select(StoreGame).where(StoreGame.game_id != None, StoreGame.last_played != None)).all():  # noqa: E711
-        out[sg.game_id] = max(sg.last_played, out.get(sg.game_id, sg.last_played))
-    return out
-
-
 def apply_playtime(session: Session) -> int:
-    """Pone en cada juego las horas de sus tiendas, salvo los que tienes en modo manual. Nunca baja las horas."""
+    """Pone en cada juego las horas de sus tiendas, salvo los que tienes en modo manual.
+
+    No baja las horas, salvo las que salieron de contar dos veces lo mismo.
+    """
     from .catalog import touch
     from .models import Entry
 
@@ -549,13 +586,21 @@ def apply_playtime(session: Session) -> int:
     fill_platforms_from_stores(session)
     changed = 0
     by_game = _playtime_by_game(session)
-    record_store_deltas(session, {gid: m for gid, (_, m) in by_game.items()}, played_on=_last_played(session))
-    for game_id, (_, minutes) in by_game.items():
+    # Lo que se sumaba antes en juegos con total de cuenta: contaba dos veces lo de Steam y PlayStation
+    doubled = {
+        gid: round(sum(r.seen_minutes or 0 for r in rows) / 60, 1)
+        for gid, rows in by_game.items()
+        if len(rows) > 1 and any(r.store in ACCOUNT_STORES for r in rows)
+    }
+    record_store_deltas(session)
+    for game_id, rows in by_game.items():
+        minutes = _total(rows, lambda r: r.playtime_minutes)
         entry = session.exec(select(Entry).where(Entry.game_id == game_id)).first()
         if entry is None or entry.playtime_source == "manual":
             continue
         hours = round(minutes / 60, 1)
-        if hours > (entry.hours_played or 0) + 0.05:
+        was = entry.hours_played or 0
+        if hours > was + 0.05 or hours < was and abs(was - doubled.get(game_id, -1)) < 0.06:
             entry.hours_played = hours
             touch(entry)
             session.add(entry)
@@ -574,4 +619,4 @@ def store_playtime(session: Session, game_id: int) -> Optional[dict]:
     for r in rows:
         if r.store not in names:
             names.append(r.store)
-    return {"store": ",".join(names), "hours": round(sum(r.playtime_minutes for r in rows) / 60, 1)}
+    return {"store": ",".join(names), "hours": round(_total(rows, lambda r: r.playtime_minutes) / 60, 1)}

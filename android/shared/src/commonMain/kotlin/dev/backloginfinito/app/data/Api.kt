@@ -260,6 +260,10 @@ class Api(baseUrl: String, private val token: String) {
 
   suspend fun pendingSessions(): List<PlaySessionOut> = getJson("/api/sessions/pending")
 
+  /** Con [sync] pregunta antes a Steam y PlayStation. */
+  suspend fun checkPlayed(sync: Boolean): PlayedCheck =
+    if (sync) send<PlayedCheck, JsonObject>("POST", "/api/sessions/check", null) else getJson("/api/sessions/check")
+
   suspend fun logSession(body: SessionBody): PlaySessionOut = send("POST", "/api/sessions", body)
 
   suspend fun confirmSession(id: Int, minutes: Int? = null): PlaySessionOut =

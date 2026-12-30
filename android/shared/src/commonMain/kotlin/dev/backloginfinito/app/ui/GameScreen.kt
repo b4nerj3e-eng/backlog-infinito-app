@@ -245,7 +245,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
                   app.run { onChange(app.api.unlinkStore(game.id)); app.changed(); app.toast("Enlace quitado") }
                 },
               )
-            } else if (game.inCollection) {
+            } else if (game.mine) {
               DropdownMenuItem(text = { Text("Coger las horas de PlayStation o Steam") }, onClick = { moreMenu = false; storeSheet = true })
             }
             DropdownMenuItem(
@@ -357,12 +357,12 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
         val lane = game.lane
         val finished = game.status == "terminado" || game.status == "completado"
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          if (game.entry != null && game.inCollection) {
+          if (game.mine) {
             PillButton("Apuntar sesión", Icons.Outlined.PlayArrow, { sessionDialog = true }, Modifier.weight(1.25f), color = laneColor)
           }
           if ((lane != null && !lane.done) || (game.inCollection && !finished)) {
             PillButton("Terminado", Icons.Outlined.Check, { finishDialog = true }, Modifier.weight(1f))
-          } else if (!game.inCollection) {
+          } else if (!game.mine) {
             PillButton(if (game.wishlist) "Lo tengo: añadir" else "Añadir", null, { addSheet = true }, Modifier.weight(1f), color = laneColor)
           }
         }
@@ -401,7 +401,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
           Text("“$it”", color = Color(0xFFD5D9E1), fontSize = 13.sp)
         }
         if (!game.inCollection) {
-          Text(if (game.wishlist) "En tu wishlist" else "Fuera de tu colección", color = Palette.textMuted, fontSize = 12.5.sp)
+          Text(if (game.relleno) "En tu Relleno" else if (game.wishlist) "En tu wishlist" else if (game.mine) "En tus listas" else "Fuera de tu colección", color = Palette.textMuted, fontSize = 12.5.sp)
         }
 
         val genres = (game.genres + game.themes).distinct()
@@ -452,7 +452,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
       HistorySection(game)
       TrophiesSection(game.id, game.name, game.trophies, laneColor, onChange)
 
-      if (game.entry != null && game.inCollection) {
+      if (game.mine) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           SectionTitle("Sesiones")
           GameSessionsSection(game.id, sessionsVersion)

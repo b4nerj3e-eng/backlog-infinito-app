@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -50,7 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.backloginfinito.app.data.GameCard
 import dev.backloginfinito.app.data.PlaySessionOut
+import dev.backloginfinito.app.data.PlayedGame
 import dev.backloginfinito.app.data.SessionBody
+import dev.backloginfinito.app.data.storeLabel
 
 fun fmtMinutes(minutes: Int): String {
   val h = minutes / 60
@@ -67,12 +71,19 @@ private val quick = listOf(30 to "30 min", 60 to "1 h", 90 to "1 h 30", 120 to "
 /** Apuntar una sesión: unos segundos. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LogSessionDialog(gameId: Int, gameName: String, onDismiss: () -> Unit, onSaved: () -> Unit = {}) {
+fun LogSessionDialog(
+  gameId: Int,
+  gameName: String,
+  onDismiss: () -> Unit,
+  onSaved: () -> Unit = {},
+  initialMinutes: Int = 60,
+  initialDay: String? = null,
+) {
   val app = LocalApp.current
   val info = rememberLoad(gameId) { app.api.sessions(gameId, limit = 1) }
-  var minutes by remember { mutableStateOf<Int?>(60) }
+  var minutes by remember { mutableStateOf<Int?>(initialMinutes) }
   var custom by remember { mutableStateOf("") }
-  var day by remember { mutableStateOf(todayIso()) }
+  var day by remember { mutableStateOf(initialDay ?: todayIso()) }
   var note by remember { mutableStateOf("") }
   var step by remember { mutableStateOf(false) }
   val customMinutes = custom.trim().replace(',', '.').toDoubleOrNull()?.let { (it * 60).toInt() }
@@ -83,7 +94,8 @@ fun LogSessionDialog(gameId: Int, gameName: String, onDismiss: () -> Unit, onSav
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          quick.forEach { (m, label) ->
+          val options = if (quick.any { it.first == initialMinutes }) quick else listOf(initialMinutes to fmtMinutes(initialMinutes)) + quick
+          options.forEach { (m, label) ->
             SoftChip(selected = customMinutes == null && minutes == m, onClick = { minutes = m; custom = "" }, label = { Text(label) })
           }
         }
@@ -193,6 +205,108 @@ fun PendingSessions() {
         }
         TextButton(onClick = { app.run { app.api.deleteSession(s.id); data.reload() } }) { Text("No") }
         TextButton(onClick = { app.run { app.api.confirmSession(s.id); data.reload(); app.changed() } }) { Text("Apuntar") }
+      }
+    }
+  }
+}
+
+/** Pregunta a Steam y PlayStation qué has jugado esta semana y enseña lo que falta por apuntar. */
+@Composable
+fun PlayedCheckDialog(onDismiss: () -> Unit) {
+  val app = LocalApp.current
+  var synced by remember { mutableStateOf(false) }
+  var errors by remember { mutableStateOf(emptyList<String>()) }
+  val data = rememberLoad {
+    // Solo pregunta a las tiendas la primera vez; al apuntar algo basta con volver a comparar
+    val out = app.api.checkPlayed(sync = !synced)
+    if (!synced && !out.syncing) {
+      synced = true
+      errors = out.errors
+    }
+    out
+  }
+  var logging by remember { mutableStateOf<PlayedGame?>(null) }
+  logging?.let { g ->
+    LogSessionDialog(g.gameId!!, g.name, onDismiss = { logging = null }, initialMinutes = g.missing.coerceAtLeast(1), initialDay = g.lastPlayed)
+  }
+  val out = data.value
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Lo que has jugado") },
+    text = {
+      Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        when {
+          data.errorMessage != null -> ErrorBox(data.errorMessage!!, onRetry = { data.reload() })
+          out == null -> Text("Preguntando a Steam y PlayStation…", color = Palette.textMuted, fontSize = 14.sp)
+          else -> {
+            errors.forEach { Text(it, color = Palette.warning, fontSize = 13.sp) }
+            if (out.syncing) Text("Hay una sincronización en marcha. Espera a que acabe y vuelve a comprobar.", color = Palette.warning, fontSize = 13.sp)
+            if (!out.steam && !out.psn) Text("Ni Steam ni PlayStation están configurados en el servidor.", color = Palette.textMuted, fontSize = 13.sp)
+            if (out.games.isEmpty()) Text("Steam y PlayStation no ven nada jugado esta semana.", color = Palette.textMuted, fontSize = 14.sp)
+            out.games.forEach { g -> PlayedGameRow(g, onLog = { logging = g }) }
+            Text(
+              "Steam puede tardar un rato en contar lo último que has jugado. Lo que abras fuera de Steam o PlayStation no sale: apúntalo desde la ficha del juego.",
+              color = Palette.textQuiet,
+              fontSize = 12.sp,
+              lineHeight = 15.sp,
+            )
+          }
+        }
+      }
+    },
+    confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    dismissButton = {
+      TextButton(
+        enabled = out != null || data.errorMessage != null,
+        onClick = {
+          synced = false
+          data.reload()
+        },
+      ) { Text("Volver a comprobar") }
+    },
+  )
+}
+
+@Composable
+private fun PlayedGameRow(g: PlayedGame, onLog: () -> Unit) {
+  val app = LocalApp.current
+  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Text(g.name, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val where = g.stores.joinToString(" + ") { storeLabel(it) }
+    Text(
+      listOfNotNull(
+          "Última vez: ${fmtDate(g.lastPlayed)}" + if (where.isEmpty()) "" else " ($where)",
+          g.gameId?.let { if (g.loggedDay > 0) "apuntados ${fmtMinutes(g.loggedDay)} ese día" else "nada apuntado ese día" },
+        )
+        .joinToString(" · "),
+      color = Palette.textMuted,
+      fontSize = 12.5.sp,
+      lineHeight = 16.sp,
+    )
+    if (g.gameId == null) {
+      val s = g.suggested
+      if (s == null) Text("No está enlazado con ningún juego tuyo.", color = Palette.textMuted, fontSize = 12.5.sp)
+      else
+        TextButton(onClick = { app.run { app.api.linkStore(g.storeGameId!!, s.id); app.changed() } }) {
+          Text("Es «${s.name}»: enlazar")
+        }
+    }
+    g.pending.forEach { p ->
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("${fmtMinutes(p.minutes)} el ${fmtDate(p.day)}", fontSize = 13.sp, modifier = Modifier.weight(1f))
+        TextButton(onClick = { app.run { app.api.deleteSession(p.id); app.changed() } }) { Text("No") }
+        TextButton(onClick = { app.run { app.api.confirmSession(p.id); app.changed() } }) { Text("Apuntar") }
+      }
+    }
+    if (g.missing > 0) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          "Steam cuenta ${fmtMinutes(g.recent ?: 0)} en dos semanas y tienes ${fmtMinutes(g.loggedRecent)}. Pueden faltar ${fmtMinutes(g.missing)}.",
+          fontSize = 13.sp,
+          lineHeight = 17.sp,
+          modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onLog) { Text("Apuntar") }
       }
     }
   }

@@ -388,9 +388,12 @@ def test_store_session_goes_to_the_day_played(client, engine):
 
     gid = add(client, "Celeste")
     with Session(engine) as s:
-        record_store_deltas(s, {gid: 60}, date(2026, 12, 20))
-        record_store_deltas(s, {gid: 120}, date(2026, 12, 21), {gid: date(2026, 12, 20)})
-        record_store_deltas(s, {gid: 180}, date(2026, 12, 22), {gid: date(2026, 1, 1)})  # fecha rara: hoy
+        sg = StoreGame(store="steam", store_id="1", name="Celeste", game_id=gid)
+        s.add(sg)
+        # La última es una fecha rara: va a hoy
+        for minutes, today, last in ((60, 20, None), (120, 21, date(2026, 12, 20)), (180, 22, date(2026, 1, 1))):
+            sg.playtime_minutes, sg.last_played = minutes, last
+            record_store_deltas(s, date(2026, 12, today))
         assert [p.day for p in s.exec(select(PlaySession).order_by(PlaySession.id)).all()] == [date(2026, 12, 20), date(2026, 12, 22)]
 
 
