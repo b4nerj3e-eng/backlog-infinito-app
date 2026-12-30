@@ -346,3 +346,5 @@ class PlanStep(SQLModel, table=True):
     text: str = ""
     done: bool = False
     done_at: Optional[datetime] = None
+    # Qué lo cerró si no fue a mano ("nivel", "hoy:tracker", "fase:objetivo"): al deshacer eso, se reabre
+    closed_by: Optional[str] = None

@@ -134,8 +134,17 @@ def set_done(session: Session, key: str, done: bool, today: Optional[date] = Non
         row = next((r for r in today_panel(session, today) if r["key"] == key), None)
         if row and row.get("goal"):
             goals[key] = row["goal"]
+        # En WoW Forever el objetivo es el siguiente paso: marcarlo aquí también lo da por hecho en el plan
+        if row and not row["done"] and key.startswith("tracker:"):
+            from .plans import today_step
+
+            today_step(session, int(key[8:]), True)
     if not done:
         goals.pop(key, None)
+        if key in keys and key.startswith("tracker:"):
+            from .plans import today_step
+
+            today_step(session, int(key[8:]), False)
     (keys.add if done else keys.discard)(key)
     app_settings.set_value(
         session, DONE_KEY, json.dumps({"date": today.isoformat(), "keys": sorted(keys), "goals": goals})

@@ -334,6 +334,9 @@ def patch_item(item_id: int, body: ItemPatch, session: Session = Depends(get_ses
         from ..today import record_level_change
 
         record_level_change(session, item, old_level, item.level)
+        from ..plans import level_steps
+
+        level_steps(session, item, old_level, item.level)
     if "fun" in data:
         item.fun = data["fun"] or None
     item.updated_at = utcnow()
@@ -577,9 +580,9 @@ def patch_step(step_id: int, body: StepPatch, session: Session = Depends(get_ses
     step = session.get(PlanStep, step_id)
     if not step:
         raise HTTPException(404, "No existe ese paso.")
-    step.done = body.done
-    step.done_at = utcnow() if body.done else None
-    session.add(step)
+    from ..plans import set_step
+
+    set_step(session, step, body.done)
     session.commit()
     return tracker_out(session, _tracker(session, step.tracker_id), with_items=True)
 
@@ -598,6 +601,10 @@ def patch_target(target_id: int, body: TargetPatch, session: Session = Depends(g
     if not t:
         raise HTTPException(404, "No existe.")
     data = body.model_dump(exclude_unset=True)
+    if data.get("done") is not None and data["done"] != t.done:
+        from ..plans import target_steps
+
+        target_steps(session, t, data["done"])
     for key in ("done", "order", "target"):
         if key in data:
             setattr(t, key, data[key])
