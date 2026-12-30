@@ -124,6 +124,7 @@ def set_done(session: Session, key: str, done: bool, today: Optional[date] = Non
         from .relleno import mark_week_goal
 
         return mark_week_goal(session, int(key[5:]), done)
+    # Es solo «hoy he avanzado»: no completa el paso ni toca el nivel
     today = today or date.today()
     data = _done_data(session, today)
     keys = set(data.get("keys", []))

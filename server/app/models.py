@@ -333,6 +333,7 @@ class PlanTarget(SQLModel, table=True):
     order: Optional[int] = None
     done: bool = False  # marcado como OK aunque el nivel no llegue (o N/A)
     skip: bool = False  # N/A: esta clase no juega esta fase
+    prev_level: Optional[int] = None  # nivel que tenía si marcarlo se lo subió (para deshacer)
 
 
 class PlanStep(SQLModel, table=True):
@@ -346,3 +347,6 @@ class PlanStep(SQLModel, table=True):
     text: str = ""
     done: bool = False
     done_at: Optional[datetime] = None
+    # Qué lo cerró si no fue a mano ("nivel", "fase:objetivo"): al deshacer eso, se reabre
+    closed_by: Optional[str] = None
+    prev_level: Optional[int] = None  # nivel que tenía el personaje si completarlo se lo subió (para deshacer)

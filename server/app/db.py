@@ -78,6 +78,9 @@ def init_db() -> None:
         from .levelcap import init_ff14_cap
 
         init_ff14_cap(session)
+        from .plans import sync_steps_once
+
+        sync_steps_once(session)
         from .relleno import migrate_fun_notes
 
         migrate_fun_notes(session)

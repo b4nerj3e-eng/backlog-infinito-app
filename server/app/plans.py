@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import re
+from datetime import datetime
 from typing import Optional
 
 from openpyxl import load_workbook
@@ -90,6 +91,131 @@ def _item_named(items: list[TrackerItem], text: Optional[str]) -> Optional[Track
         if first and re.search(rf"\b{re.escape(first)}\b", n):
             return i
     return None
+
+
+# ---------------------------------------------------------------- Pasos que se cierran solos
+
+STEPS_SYNCED_KEY = "plan_steps_synced"
+
+
+def step_level(step: PlanStep) -> Optional[int]:
+    """Nivel al que lleva un paso que es solo subir: «Nivel ~6 → 10» -> 10. Si pide algo más, None."""
+    m = re.fullmatch(r"\s*nivel\s*~?\s*\d+\s*(?:→|->)\s*~?\s*(\d+)\s*\.?\s*", step.text or "", re.IGNORECASE)
+    return int(m.group(1)) if m else None
+
+
+def _steps(session: Session, tracker_id: int) -> list[PlanStep]:
+    return list(
+        session.exec(select(PlanStep).where(PlanStep.tracker_id == tracker_id).order_by(PlanStep.number, PlanStep.id)).all()
+    )
+
+
+def set_step(session: Session, step: PlanStep, done: bool, by: Optional[str] = None, at: Optional[datetime] = None) -> None:
+    step.done = done
+    step.done_at = (at or utcnow()) if done else None
+    step.closed_by = by if done else None
+    session.add(step)
+
+
+def level_steps(session: Session, item: TrackerItem, old: Optional[int], new: Optional[int]) -> None:
+    """Al llegar un personaje al nivel de un paso, el paso queda hecho; si se corrige a la baja, se reabre."""
+    steps = _steps(session, item.tracker_id)
+    if not steps:
+        return
+    items = list(_items(session, item.tracker_id).values())
+    old, new = old or 0, new or 0
+    for s in steps:
+        goal = step_level(s)
+        if goal is None:
+            continue
+        who = _item_named(items, s.who)
+        if not who or who.id != item.id:
+            continue
+        if not s.done and old < goal <= new:
+            set_step(session, s, True, "nivel")
+        elif s.done and s.closed_by == "nivel" and goal > new:
+            set_step(session, s, False)
+
+
+def close_reached_steps(session: Session, tracker_id: int) -> None:
+    """Cierra los pasos cuyo nivel ya estaba alcanzado (al importar el plan y una vez al actualizar)."""
+    items = _items(session, tracker_id)
+    for s in _steps(session, tracker_id):
+        goal = step_level(s)
+        who = _item_named(list(items.values()), s.who) if goal is not None and not s.done else None
+        if who and (who.level or 0) >= goal:
+            set_step(session, s, True, "nivel", at=who.updated_at)
+
+
+def sync_steps_once(session: Session) -> None:
+    from . import app_settings
+
+    if app_settings.get_value(session, STEPS_SYNCED_KEY):
+        return
+    for tid in set(session.exec(select(PlanStep.tracker_id)).all()):
+        close_reached_steps(session, tid)
+    app_settings.set_value(session, STEPS_SYNCED_KEY, "1")
+    session.commit()
+
+
+def set_item_level(session: Session, item: TrackerItem, level: Optional[int]) -> None:
+    from .today import record_level_change
+
+    old, item.level = item.level, level
+    item.updated_at = utcnow()
+    session.add(item)
+    record_level_change(session, item, old, level)
+    level_steps(session, item, old, level)
+
+
+def _raise_to(session: Session, row: PlanStep | PlanTarget, item: Optional[TrackerItem], goal: Optional[int]) -> None:
+    """Completar un objetivo de nivel pone al personaje en ese nivel (nunca lo baja)."""
+    if item is None or goal is None or (item.level or 0) >= goal:
+        return
+    row.prev_level = item.level or 0
+    session.add(row)
+    set_item_level(session, item, goal)
+
+
+def _restore(session: Session, row: PlanStep | PlanTarget, item: Optional[TrackerItem], goal: Optional[int]) -> None:
+    """Al deshacerlo vuelve el nivel de antes, salvo que desde entonces haya cambiado."""
+    prev, row.prev_level = row.prev_level, None
+    session.add(row)
+    if item is not None and prev is not None and item.level == goal:
+        set_item_level(session, item, prev)
+
+
+def complete_step(session: Session, step: PlanStep, done: bool) -> None:
+    """Marca (o desmarca) un paso a mano y deja al personaje en el nivel que toca."""
+    if step.done == done:
+        return
+    set_step(session, step, done)
+    item = _item_named(list(_items(session, step.tracker_id).values()), step.who)
+    (_raise_to if done else _restore)(session, step, item, step_level(step))
+
+
+def complete_target(session: Session, target: PlanTarget, done: bool) -> None:
+    """Marcar un personaje como hecho en una fase cierra sus pasos de esa fase y lo pone en su nivel."""
+    if target.done == done:
+        return
+    target.done = done
+    session.add(target)
+    phase = session.get(PlanPhase, target.phase_id)
+    items = _items(session, phase.tracker_id)
+    by = f"fase:{target.id}"
+    for s in _steps(session, phase.tracker_id):
+        if not done:
+            if s.done and s.closed_by == by:
+                set_step(session, s, False)
+            continue
+        number = re.search(r"\d+", s.phase or "")
+        if s.done or not number or int(number.group()) != phase.number:
+            continue
+        who = _item_named(list(items.values()), s.who)
+        if who and who.id == target.item_id:
+            set_step(session, s, True, by)
+    goal = target.target if target.target is not None else phase.target
+    (_raise_to if done else _restore)(session, target, items.get(target.item_id), goal)
 
 
 def plan_out(session: Session, tracker: Tracker) -> Optional[dict]:
@@ -341,6 +467,8 @@ def import_wow_plan(session: Session, wb) -> dict:
                 )
             )
             report["steps"] += 1
+    session.flush()
+    close_reached_steps(session, tracker.id)
     session.commit()
     return report
 
