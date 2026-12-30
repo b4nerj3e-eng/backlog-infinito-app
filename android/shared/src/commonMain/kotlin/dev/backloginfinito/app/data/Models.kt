@@ -236,11 +236,16 @@ data class GameDetail(
   /** Es tuyo aunque no esté en la colección (Relleno, Reserva…): se le puede apuntar tiempo. */
   @SerialName("mine") val listed: Boolean = false,
   val relleno: Boolean = false,
+  @SerialName("logged_hours") val loggedHours: Double = 0.0,
   val lane: LaneRef? = null,
   val deal: Deal? = null,
 ) {
   val mine: Boolean
     get() = inCollection || listed
+
+  /** Relleno fuera de los carriles: no tiene final, así que cuentan las horas jugadas y no las que quedan. */
+  val endless: Boolean
+    get() = relleno && (lane == null || lane.done)
 }
 
 @Serializable

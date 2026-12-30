@@ -307,18 +307,19 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
     Column(Modifier.offset(y = (-134).dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
       // Tu partida
       Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val played = game.entry?.hoursPlayed ?: 0.0
+        val endless = game.endless
+        val played = maxOf(game.entry?.hoursPlayed ?: 0.0, if (endless) game.loggedHours else 0.0)
         val total = game.estimateHours
         val over = game.status in listOf("terminado", "completado", "abandonado")
         Row(verticalAlignment = Alignment.CenterVertically) {
-          Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { estimateDialog = true }, verticalAlignment = Alignment.Bottom) {
+          Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(enabled = !endless) { estimateDialog = true }, verticalAlignment = Alignment.Bottom) {
             // Lo que ya no vas a jugar no tiene horas por jugar: cuentan las que le echaste
             Text(
-              if (!over) fmtHours(game.remainingHours) else if (played > 0) fmtHours(played) else "Sin horas",
+              if (!over && !endless) fmtHours(game.remainingHours) else if (played > 0) fmtHours(played) else "Sin horas",
               fontWeight = FontWeight.Bold,
               fontSize = 30.sp,
             )
-            Text(if (!over) " por jugar" else if (played > 0) " jugadas" else " apuntadas", color = Color(0xFFD0D3D9), fontSize = 16.sp, modifier = Modifier.padding(bottom = 4.dp))
+            Text(if (!over && !endless) " por jugar" else if (played > 0) " jugadas" else " apuntadas", color = Color(0xFFD0D3D9), fontSize = 16.sp, modifier = Modifier.padding(bottom = 4.dp))
           }
           Box {
             Text(
@@ -336,10 +337,12 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
             }
           }
         }
-        ProgressLine(if (game.status == "terminado" || game.status == "completado") 1f else if (total != null && total > 0) (played / total).toFloat().coerceIn(0f, 1f) else 0f, laneColor)
-        Text(
+        val synced = game.entry?.storePlaytime?.takeIf { game.entry?.playtimeSource == "auto" }?.let { "sincronizado con ${storeLabel(it.store)}" }
+        if (endless) synced?.let { Text(it.replaceFirstChar(Char::uppercase), color = Palette.textMuted, fontSize = 13.sp) }
+        else ProgressLine(if (game.status == "terminado" || game.status == "completado") 1f else if (total != null && total > 0) (played / total).toFloat().coerceIn(0f, 1f) else 0f, laneColor)
+        if (!endless) Text(
           (if (over) (if (total != null) "Suele durar ${fmtHours(total)}" else "Sin duración conocida") else "${fmtHours(played)} de ${fmtHours(total)}") + durationSource(game) +
-            (game.entry?.storePlaytime?.takeIf { game.entry?.playtimeSource == "auto" }?.let { " · sincronizado con ${storeLabel(it.store)}" } ?: ""),
+            (synced?.let { " · $it" } ?: ""),
           color = Palette.textMuted,
           fontSize = 13.sp,
           modifier = Modifier.clickable { estimateDialog = true },
@@ -460,7 +463,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
       }
 
       // HLTB
-      Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (!game.endless) Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
           SectionTitle("Cuánto dura")
           Text(

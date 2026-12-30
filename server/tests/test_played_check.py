@@ -198,6 +198,7 @@ def test_relleno_and_reserva_games_can_log_time(client, engine):
     for name in ("Seguido", "Reservado", "Deseado"):
         ids[name] = client.post("/api/games", json={"name": name}).json()["id"]
     client.post("/api/trackers", json={"game_id": ids["Seguido"], "kind": "checklist"})
+    client.post("/api/sessions", json={"game_id": ids["Seguido"], "minutes": 90})
     with Session(engine) as s:
         gl = GameList(name="Reserva de prueba", role="reserva")
         other = Game(name="Ajeno")
@@ -213,6 +214,7 @@ def test_relleno_and_reserva_games_can_log_time(client, engine):
             s.add(e)
         s.commit()
     got = {n: client.get(f"/api/games/{i}").json() for n, i in ids.items()}
+    assert got["Seguido"]["logged_hours"] == 1.5 and got["Ajeno"]["logged_hours"] == 0
     assert {n: (d["mine"], d["relleno"]) for n, d in got.items()} == {
         "Seguido": (True, True), "Reservado": (True, False), "Deseado": (False, False), "Ajeno": (False, False),
     }
