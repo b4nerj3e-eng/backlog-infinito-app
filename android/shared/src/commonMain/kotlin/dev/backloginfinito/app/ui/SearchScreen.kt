@@ -174,7 +174,7 @@ private fun ResultRow(r: SearchResult, onOpen: () -> Unit, onAdd: () -> Unit) {
       )
       val state =
         when {
-          r.lane != null -> "En la cola del carril ${r.lane}"
+          r.lane != null -> "En un hueco de Carriles"
           r.inCollection -> "En tu colección"
           r.wishlist -> "En tu wishlist"
           else -> null
@@ -196,9 +196,8 @@ private val formats = listOf("Digital", "Físico")
 internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (String, Int) -> Unit) {
   val app = LocalApp.current
   val subgenres = rememberLoad { app.api.subgenres() }
-  val lanes = rememberLoad { app.api.lanes() }
   val lists = rememberLoad { app.api.lists() }
-  // Sitio excluyente: una lista (Reserva por defecto), la wishlist o la cola de un carril
+  // Sitio excluyente: una lista (Reserva por defecto), la wishlist o un hueco de Carriles
   var destination by remember { mutableStateOf("reserva") }
   var listId by remember { mutableStateOf<Int?>(null) }
   val known = rememberLoad { app.api.platforms() }
@@ -207,7 +206,7 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
   var format by remember { mutableStateOf("Digital") }
   var service by remember { mutableStateOf("") }
   var subgenreId by remember { mutableStateOf<Int?>(null) }
-  // Subgénero según IGDB (o el que ya tuviera) y carril que mejor le viene, contando todos
+  // Subgénero según IGDB (o el que ya tuviera) y si cabe en un hueco
   val hints = rememberLoad(subgenreId) { app.api.addHints(igdbId = result.igdbId, gameId = result.gameId, subgenreId = subgenreId) }
   var auto by remember { mutableStateOf<SubgenreHint?>(null) }
   LaunchedEffect(hints.value) { if (subgenreId == null) hints.value?.let { auto = it.subgenre } }
@@ -302,17 +301,12 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
         }
       }
 
-      val lanesOut = lanes.value
-      if (lanesOut != null && lanesOut.lanes.isNotEmpty() && destination != "wishlist") {
-        Section("O directamente a la cola de un carril") {
-          FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            lanesOut.lanes.forEach { l ->
-              SoftChip(selected = lane == l.code, onClick = { lane = if (lane == l.code) null else l.code }, label = { Text("${l.code} · ${fmtHours(l.remainingHours)}") })
-            }
-          }
-          hints.value?.lane?.let { hint ->
-            LaneAdvice(hint, selected = lane == hint.code) { lane = if (lane == hint.code) null else hint.code }
-          }
+      val slot = hints.value?.slot
+      val code = slot?.code
+      if (slot != null && code != null && destination != "wishlist") {
+        Section(if (slot.free == 1) "Queda un hueco en Carriles" else "Quedan ${slot.free} huecos en Carriles") {
+          SoftChip(selected = lane != null, onClick = { lane = if (lane != null) null else code }, label = { Text("Meterlo directamente") })
+          slot.warning?.let { WarningText(it) }
         }
       }
 
@@ -347,7 +341,7 @@ internal fun AddSheet(result: SearchResult, onDismiss: () -> Unit, onAdded: (Str
       ) {
         Text(
           when {
-            lane != null -> "Añadir a la cola de $lane"
+            lane != null -> "Añadir a Carriles"
             destination == "wishlist" -> "Añadir a la wishlist"
             destination == "list" -> "Añadir a ${lists.value.orEmpty().firstOrNull { it.id == listId }?.name ?: "la lista"}"
             else -> "Añadir a la Reserva"

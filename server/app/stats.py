@@ -35,17 +35,12 @@ def build_stats(session: Session, today: date | None = None, months: int = 24) -
     def rem(e: Entry) -> float:
         return remaining_hours(games[e.game_id], e) or 0.0
 
-    # Pendientes por subgénero = los de la vista Pendientes (cola de los carriles), para que al tocar cuadre
-    from .models import LaneItem as _LaneItem
-    from .routers.games import _matches_view as _mv
+    # Pendientes por subgénero = los de la vista Pendientes (la Reserva), para que al tocar cuadre
+    from .models import ListItem
+    from .routers.games import _matches_view, waiting_and_current
 
-    _open = session.exec(select(_LaneItem).where(_LaneItem.done == False).order_by(_LaneItem.position, _LaneItem.id)).all()  # noqa: E712
-    _queued = frozenset(li.game_id for li in _open)
-    _firsts: dict[int, int] = {}
-    for li in _open:
-        _firsts.setdefault(li.lane_id, li.game_id)
-    _current = frozenset(_firsts.values())
-    queue_pending = [e for e in entries if e.game_id not in hidden and _mv(e, "pending", frozenset(), _queued, _current)]
+    queued, current = waiting_and_current(session)
+    queue_pending = [e for e in entries if e.game_id not in hidden and _matches_view(e, "pending", frozenset(), queued, current)]
     pending_ids = {e.id for e in queue_pending}
 
     by_sub: dict[str, dict] = {}
@@ -97,15 +92,6 @@ def build_stats(session: Session, today: date | None = None, months: int = 24) -
         evolution.append({"month": f"{y}-{m:02d}", "backlog": max(added - closed, 0), "finished": finished_month})
 
     # Los totales cuentan igual que las vistas de Colección (para que cuadren al tocarlos).
-    from .models import LaneItem, ListItem
-    from .routers.games import _matches_view
-
-    open_items = session.exec(select(LaneItem).where(LaneItem.done == False).order_by(LaneItem.position, LaneItem.id)).all()  # noqa: E712
-    queued = frozenset(li.game_id for li in open_items)
-    firsts: dict[int, int] = {}
-    for li in open_items:
-        firsts.setdefault(li.lane_id, li.game_id)
-    current = frozenset(firsts.values())
     listed = frozenset(li.game_id for li in session.exec(select(ListItem)).all())
     visible = [e for e in entries if e.game_id not in hidden]
 

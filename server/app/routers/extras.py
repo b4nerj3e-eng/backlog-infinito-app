@@ -99,6 +99,10 @@ async def restore_backup(file: UploadFile = File(...), session: Session = Depend
         counts = backup.restore_all(session, data)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    from ..pool import flatten_queues
+
+    if flatten_queues(session):  # copias de cuando cada carril tenía su cola
+        session.commit()
     return {"restored": counts}
 
 

@@ -1406,8 +1406,8 @@ private fun TodayRing(done: Int, total: Int) {
 
 @Composable
 private fun TodayItem(r: dev.backloginfinito.app.data.TodayRow, onOpen: () -> Unit, onLog: () -> Unit, onToggle: () -> Unit) {
-  // El del carril si es del backlog; si no, uno fijo por juego
-  val color = Palette.parse(r.color, colorFor(r.game))
+  // El de su subgénero si es del backlog; si no, uno fijo por juego
+  val color = if (r.kind == "backlog" && r.badge != null) chipColor(r.badge) else colorFor(r.game)
   Row(
     Modifier.fillMaxWidth()
       .alpha(if (r.done) 0.55f else 1f)

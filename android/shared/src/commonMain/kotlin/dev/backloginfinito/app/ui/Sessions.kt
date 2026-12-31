@@ -561,11 +561,14 @@ fun ReservaReviewCard() {
           }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          lanes.value?.lanes?.forEach { l ->
+          if ((lanes.value?.free ?: 0) > 0) {
             SoftChip(selected = false, onClick = {
-              app.run { app.api.setPlace(g.id, "lane:${l.code}"); data.reload(); app.changed(); app.toast("${g.name} → cola del ${l.code}") }
-            }, label = { Text(l.code) })
+              app.run { app.api.enterSlot(g.id); data.reload(); app.changed(); app.toast("${g.name} ya está en Carriles") }
+            }, label = { Text("Al hueco libre") })
           }
+          SoftChip(selected = false, onClick = {
+            app.run { app.api.pinNext(g.id); data.reload(); app.changed(); app.toast("${g.name} será el siguiente") }
+          }, label = { Text("El siguiente") })
           lists.value?.firstOrNull { it.role == "abandonados" }?.let { ab ->
             SoftChip(selected = false, onClick = {
               app.run { app.api.setPlace(g.id, "list:${ab.id}"); data.reload(); app.changed(); app.toast("${g.name} → ${ab.name}") }

@@ -201,7 +201,6 @@ def scheduled_item_out(session: Session, si: ScheduledItem, clashes: Optional[di
 
 
 def schedule_out(session: Session, schedule: Schedule) -> dict:
-    first = schedule.first_to_empty
     clashes = find_clashes(schedule)
     lanes = []
     for sl in schedule.lanes:
@@ -213,12 +212,24 @@ def schedule_out(session: Session, schedule: Schedule) -> dict:
                 "pending": len(sl.pending),
                 "remaining_hours": round(sl.remaining_hours, 1),
                 "empties_on": sl.empties_on,
-                # Si el carril espera turno (juegas menos juegos a la vez que carriles): cuándo empieza.
+                # Si espera turno (juegas menos juegos a la vez que huecos): cuándo empieza.
                 "waiting_until": sl.current.start
                 if sl.current and sl.current.start and sl.current.start > schedule.today
                 else None,
                 "current": scheduled_item_out(session, sl.current, clashes) if sl.current else None,
                 "items": [scheduled_item_out(session, si, clashes) for si in sl.items],
+                # Previsión de lo que iría entrando de la Reserva, para la línea de tiempo
+                "upcoming": [
+                    {
+                        "id": si.game.id,
+                        "name": si.game.name,
+                        "subgenre": si.subgenre.label if si.subgenre else None,
+                        "start": si.start,
+                        "end": si.end,
+                    }
+                    for si in sl.upcoming
+                    if si.end
+                ],
             }
         )
     return {
@@ -228,49 +239,54 @@ def schedule_out(session: Session, schedule: Schedule) -> dict:
         "parallel": schedule.slots,
         "pending": schedule.pending_count,
         "done": schedule.done_count,
+        "free": len(schedule.free),
+        "reserve": len(schedule.pool),
         "remaining_hours": round(schedule.remaining_hours, 1),
         "end_with_full_lanes": schedule.full_lanes_end,
         "end_of_last_lane": schedule.last_lane_end,
-        "first_to_empty": None
-        if first is None
-        else {
-            "code": first.lane.code,
-            "empties_on": first.empties_on,
-            "current_game": first.current.game.name if first.current else None,
-            "current_end": first.current.end if first.current else None,
-        },
-        # El juego en curso que antes se acaba: ahí entra el siguiente de su cola.
+        # El juego en curso que antes se acaba, y el de la Reserva que entraría en su hueco.
         "next_to_finish": _next_to_finish(schedule),
         "lanes": lanes,
     }
 
 
 def _next_to_finish(schedule: Schedule) -> Optional[dict]:
-    current = [sl for sl in schedule.lanes if sl.current and sl.current.end]
-    if not current:
+    sl = schedule.next_to_finish
+    if sl is None:
         return None
-    playing = [l for l in current if l.current.start and l.current.start <= schedule.today] or current
-    sl = min(playing, key=lambda l: l.current.end)
-    nxt = sl.pending[1].game.name if len(sl.pending) > 1 else None
-    # Lo que empieza de verdad cuando acaba (con «juegos a la vez» puede ser de otro carril)
-    end = sl.current.end
-    upcoming = [
-        (code, si)
-        for code, lane in ((l.lane.code, l) for l in schedule.lanes)
-        for si in lane.pending
-        if si.start and si.start >= end and si is not sl.current
-    ]
-    next_up = None
-    if upcoming:
-        code, si = min(upcoming, key=lambda cs: (cs[1].start, cs[1].turn or 0))
-        next_up = {
-            "code": code,
+    si = schedule.next_in
+    return {
+        "code": sl.lane.code,
+        "game": sl.current.game.name,
+        "end": sl.current.end,
+        "next_up": None
+        if si is None
+        else {
             "game": si.game.name,
             "game_id": si.game.id,
             "subgenre": si.subgenre.label if si.subgenre else None,
             "hours": round(si.remaining_hours, 1) if si.remaining_hours is not None else None,
-            "start": si.start,
-            "end": si.end,
-            "why": because(si.why[:2]),
-        }
-    return {"code": sl.lane.code, "game": sl.current.game.name, "end": end, "next_game": nxt, "next_up": next_up}
+            "why": because(pick_reasons(si, 2)),
+        },
+    }
+
+
+def pick_reasons(si: ScheduledItem, limit: int) -> list[str]:
+    """Por qué se propone un juego de la Reserva."""
+    mine = [] if si.pinned is None else ["lo tienes en «Los siguientes»"]
+    return (mine + si.fit.reasons(limit))[:limit]
+
+
+def candidate_out(session: Session, si: ScheduledItem, reasons: int = 2) -> dict:
+    """Un juego que podría entrar en un hueco: de la Reserva o de la wishlist."""
+    return {
+        **game_card(session, si.game, si.entry),
+        "source": "reserva" if si.owned else "wishlist",
+        "hours_played": si.entry.hours_played,
+        "why": pick_reasons(si, reasons),
+        "factors": si.fit.factors(),
+        "pinned": si.pinned,
+        "order": si.order,
+        "block": si.block,
+        "block_text": si.block_text,
+    }

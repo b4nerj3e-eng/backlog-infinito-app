@@ -1,4 +1,4 @@
-"""Carriles: lo que se juega ahora, las colas y las previsiones."""
+"""Carriles: los huecos con lo que juegas, la Reserva de la que se rellenan y las sugerencias."""
 from __future__ import annotations
 
 from datetime import date
@@ -9,20 +9,20 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from .. import app_settings
-from ..advisor import BEST, because, headlines
 from ..catalog import get_or_create_entry, touch
 from ..db import get_session
-from ..lanes import build_schedule, find_clashes, playing_now, suggestions_for_lane
-from ..models import Entry, Game, GameList, Lane, LaneItem, ListItem, Status
-from ..sessions import effective_hours_per_day
-from ..serialize import game_card, schedule_out, scheduled_item_out
 from ..importers.carriles_excel import LANE_COLORS
+from ..lanes import build_schedule
+from ..models import Game, Lane, LaneItem, Status
+from ..place import free_lane, reserva_place, set_place
+from ..pool import next_ids, set_next, snooze
+from ..serialize import candidate_out, schedule_out
+from ..sessions import effective_hours_per_day
 
 router = APIRouter(prefix="/api/lanes", tags=["carriles"])
 
 
-def _schedule(session: Session, today: Optional[date] = None, fill_today: bool = False):
-    from .. import app_settings
+def _schedule(session: Session, today: Optional[date] = None):
     from ..today import active_games
 
     return build_schedule(
@@ -31,15 +31,7 @@ def _schedule(session: Session, today: Optional[date] = None, fill_today: bool =
         today,
         parallel=app_settings.parallel_games(session),
         active_ids=active_games(session),
-        fill_today=fill_today,
     )
-
-
-def _lane(session: Session, code: str) -> Lane:
-    lane = session.exec(select(Lane).where(Lane.code == code)).first()
-    if lane is None:
-        raise HTTPException(404, "No existe ese carril.")
-    return lane
 
 
 def _item(session: Session, item_id: int) -> LaneItem:
@@ -86,80 +78,40 @@ def create_lane(body: NewLane, session: Session = Depends(get_session)):
     return schedule_out(session, _schedule(session))
 
 
-class NewItem(BaseModel):
+class Enter(BaseModel):
     game_id: int
-    position: Optional[int] = None  # posición en la cola, 1 = primero
-    now: bool = False  # pasa a jugarse ya, por delante del que tocaba
+    active: bool = False  # «Jugar ya»: además queda marcado «Jugando ahora»
+    replace: Optional[int] = None  # con los huecos llenos: el juego que vuelve a la Reserva
 
 
-@router.post("/{code}/items", status_code=201)
-def add_item(code: str, body: NewItem, session: Session = Depends(get_session)):
-    lane = _lane(session, code)
+@router.post("/enter", status_code=201)
+def enter(body: Enter, session: Session = Depends(get_session)):
+    """Mete un juego en un hueco libre o en el de otro, que vuelve a la Reserva."""
+    from ..today import set_active
+
     game = session.get(Game, body.game_id)
     if not game:
         raise HTTPException(404, "No existe ese juego.")
     if session.exec(select(LaneItem).where(LaneItem.game_id == game.id, LaneItem.done == False)).first():  # noqa: E712
-        raise HTTPException(409, "Ese juego ya está en la cola de un carril.")
-    _renumber(session, lane.id)
-    items = session.exec(select(LaneItem).where(LaneItem.lane_id == lane.id)).all()
-    first_pending = next((i for i in sorted(items, key=lambda i: i.position) if not i.done), None)
-    if body.now and first_pending:
-        pos = first_pending.position - 5
-        bumped = get_or_create_entry(session, session.get(Game, first_pending.game_id))
-        if bumped.status == Status.jugando and not bumped.hours_played:
-            bumped.status = Status.pendiente
-            touch(bumped)
-    elif body.position:
-        pos = body.position * 10 - 5
-    else:
-        pos = max((i.position for i in items), default=0) + 10
-    session.add(LaneItem(lane_id=lane.id, game_id=game.id, position=pos))
-    entry = get_or_create_entry(session, game)
-    entry.in_collection = True
-    entry.wishlist = False
-    session.flush()
-    _renumber(session, lane.id)
-    _mark_current_playing(session, lane.id)
-    session.commit()
-    return schedule_out(session, _schedule(session))
+        raise HTTPException(409, "Ese juego ya está en un hueco.")
+    code = ""
+    if body.replace is not None:
+        out = session.exec(select(LaneItem).where(LaneItem.game_id == body.replace, LaneItem.done == False)).first()  # noqa: E712
+        if out is None:
+            raise HTTPException(404, "El juego que quieres cambiar ya no está en un hueco.")
+        code = session.get(Lane, out.lane_id).code
+        set_place(session, session.get(Game, body.replace), reserva_place(session))
+    was_wishlist = get_or_create_entry(session, game).wishlist
+    try:
+        set_place(session, game, f"lane:{code}")
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if was_wishlist:
+        from ..subgenre_guess import fill_subgenre
 
-
-class Reorder(BaseModel):
-    item_ids: list[int]
-
-
-@router.put("/{code}/order")
-def reorder(code: str, body: Reorder, session: Session = Depends(get_session)):
-    lane = _lane(session, code)
-    for i, item_id in enumerate(body.item_ids, start=1):
-        item = _item(session, item_id)
-        item.lane_id = lane.id
-        item.position = i * 10
-    _mark_current_playing(session, lane.id)
-    session.commit()
-    return schedule_out(session, _schedule(session))
-
-
-class ItemPatch(BaseModel):
-    lane_code: Optional[str] = None
-    position: Optional[int] = None
-    notes: Optional[str] = None
-
-
-@router.patch("/items/{item_id}")
-def patch_item(item_id: int, body: ItemPatch, session: Session = Depends(get_session)):
-    item = _item(session, item_id)
-    old_lane = item.lane_id
-    if body.lane_code:
-        item.lane_id = _lane(session, body.lane_code).id
-    if body.position is not None:
-        item.position = body.position * 10 - 5
-    if body.notes is not None:
-        item.notes = body.notes or None
-    session.flush()
-    for lane_id in {old_lane, item.lane_id}:
-        _renumber(session, lane_id)
-        _mark_current_playing(session, lane_id)
+        fill_subgenre(session, get_or_create_entry(session, game), game)
+    if body.active:
+        set_active(session, game.id, True)
     session.commit()
     return schedule_out(session, _schedule(session))
 
@@ -174,7 +126,7 @@ class Finish(BaseModel):
 
 @router.post("/items/{item_id}/done")
 def finish_item(item_id: int, body: Finish = Finish(), session: Session = Depends(get_session)):
-    """Marca un juego del carril como acabado: entra el siguiente de la cola."""
+    """Marca un juego como acabado. Su hueco se queda libre: el siguiente lo eliges tú."""
     item = _item(session, item_id)
     item.done = True
     item.done_at = body.finished_on or date.today()
@@ -189,31 +141,11 @@ def finish_item(item_id: int, body: Finish = Finish(), session: Session = Depend
     if body.review is not None:
         entry.review = body.review.strip() or None
     touch(entry)
-    _mark_current_playing(session, item.lane_id)
-    from .. import app_settings
-    from ..today import active_games, set_active
+    from ..today import set_active
 
-    was_active = item.game_id in active_games(session)
     set_active(session, item.game_id, False)
-    session.flush()
-    schedule = _schedule(session)
-    entered = None
-    if was_active and app_settings.parallel_games(session) > 0:
-        # Ocupa su hueco el juego que el cálculo pone a empezar hoy: pasa a «Jugando ahora».
-        active = set(active_games(session))
-        planned = _schedule(session, fill_today=True)
-        ready = [
-            (sl.lane.code, sl.current)
-            for sl in planned.lanes
-            if sl.current and sl.current.start == planned.today and sl.current.game.id not in active
-        ]
-        if ready:
-            code, c = min(ready, key=lambda cs: cs[1].turn or 0)
-            set_active(session, c.game.id, True)
-            entered = {"code": code, "game": c.game.name, "game_id": c.game.id, "why": because(c.why[:2])}
-            schedule = _schedule(session)
     session.commit()
-    return {**schedule_out(session, schedule), "entered": entered}
+    return schedule_out(session, _schedule(session))
 
 
 class Active(BaseModel):
@@ -234,68 +166,132 @@ def set_active_game(game_id: int, body: Active = Active(), session: Session = De
 
 @router.post("/items/{item_id}/undo")
 def undo_item(item_id: int, session: Session = Depends(get_session)):
+    """Deshace un «Terminado»: el juego vuelve a un hueco libre o, si no hay, a la Reserva."""
     item = _item(session, item_id)
-    item.done = False
-    item.done_at = None
-    entry = get_or_create_entry(session, session.get(Game, item.game_id))
+    game = session.get(Game, item.game_id)
+    entry = get_or_create_entry(session, game)
     entry.status = Status.pendiente
     entry.completion_date = None
     touch(entry)
-    _mark_current_playing(session, item.lane_id)
+    try:
+        item.lane_id = free_lane(session, session.get(Lane, item.lane_id).code).id
+        item.done, item.done_at = False, None
+        session.flush()
+        _mark_current_playing(session, item.lane_id)
+    except ValueError:
+        session.delete(item)
+        session.flush()
+        set_place(session, game, reserva_place(session))
     session.commit()
     return schedule_out(session, _schedule(session))
 
 
 @router.delete("/items/{item_id}")
 def delete_item(item_id: int, session: Session = Depends(get_session)):
-    """Saca un juego del carril. Vuelve a la Reserva, para que no se quede sin sitio."""
-    from ..place import reserva_place, set_place
-
+    """Saca un juego de su hueco. Vuelve a la Reserva, para que no se quede sin sitio."""
     item = _item(session, item_id)
     if not item.done:
         set_place(session, session.get(Game, item.game_id), reserva_place(session))
-        return schedule_out(session, _schedule(session))
-    lane_id = item.lane_id
-    session.delete(item)
-    session.flush()
-    _renumber(session, lane_id)
-    _mark_current_playing(session, lane_id)
-    session.commit()
+    else:
+        session.delete(item)
+        session.commit()
     return schedule_out(session, _schedule(session))
 
 
-@router.get("/{code}/suggestions")
-def suggestions(code: str, limit: int = 10, session: Session = Depends(get_session)):
-    _lane(session, code)
+# ---------------------------------------------------------------- Reserva
+
+
+def _pool_out(session: Session) -> dict:
     schedule = _schedule(session)
-    reserve_ids = {
-        li.game_id
-        for gl in session.exec(select(GameList).where(GameList.role == "reserva")).all()
-        for li in session.exec(select(ListItem).where(ListItem.list_id == gl.id)).all()
-    }
-    candidates = []
-    for entry in session.exec(select(Entry)).all():
-        if entry.game_id in reserve_ids or entry.wishlist:
-            if entry.status in (Status.terminado, Status.completado, Status.abandonado):
-                continue
-            candidates.append((session.get(Game, entry.game_id), entry, entry.game_id in reserve_ids or entry.in_collection))
-    picked = suggestions_for_lane(session, schedule, code, candidates, limit)
-    lane_s = next(sl for sl in schedule.lanes if sl.lane.code == code)
-    clashes = find_clashes(schedule)
-    playing = playing_now(schedule)
-    busy = sorted({si.subgenre.label for c, si in playing if c != code and si.subgenre})
+    cards = [candidate_out(session, si) for si in schedule.pool]
     return {
-        "lane": code,
-        "current": scheduled_item_out(session, lane_s.current, clashes) if lane_s.current else None,
-        "playing": any(c == code for c, _ in playing),
-        "busy": busy,
-        "results": [
-            {
-                **game_card(session, s.game, s.entry),
-                "source": "reserva" if s.game.id in reserve_ids else "wishlist",
-                "why": s.score.reasons(4 if title == BEST else 2),
-                "headline": title,
-            }
-            for s, title in zip(picked, headlines([p.score for p in picked]))
-        ],
+        "next": [c for c in cards if c["pinned"] is not None],
+        "rest": [c for c in cards if c["pinned"] is None],
     }
+
+
+@router.get("/reserve")
+def get_reserve(session: Session = Depends(get_session)):
+    """La Reserva: «Los siguientes», en tu orden, y el resto por lo que mejor encaja."""
+    return _pool_out(session)
+
+
+class NextOnes(BaseModel):
+    game_ids: list[int]
+
+
+@router.put("/next")
+def put_next(body: NextOnes, session: Session = Depends(get_session)):
+    """Qué juegos están en «Los siguientes» y en qué orden."""
+    set_next(session, body.game_ids)
+    session.commit()
+    return _pool_out(session)
+
+
+@router.post("/next/{game_id}")
+def pin_next(game_id: int, session: Session = Depends(get_session)):
+    """Pone un juego el primero de «Los siguientes». Si es de la wishlist, pasa a la Reserva."""
+    game = session.get(Game, game_id)
+    if not game:
+        raise HTTPException(404, "No existe ese juego.")
+    from ..pool import reserve_ids
+
+    if game_id not in reserve_ids(session):
+        set_place(session, game, reserva_place(session))
+    set_next(session, [game_id, *next_ids(session)])
+    session.commit()
+    return _pool_out(session)
+
+
+# ---------------------------------------------------------------- Sugerencias
+
+
+class Snooze(BaseModel):
+    on: bool = True
+
+
+@router.put("/snooze/{game_id}")
+def put_snooze(game_id: int, body: Snooze = Snooze(), session: Session = Depends(get_session)):
+    """«Ahora no»: deja de proponerse durante un mes (o vuelve a salir)."""
+    if not session.get(Game, game_id):
+        raise HTTPException(404, "No existe ese juego.")
+    snooze(session, game_id, body.on)
+    if body.on:
+        set_next(session, [gid for gid in next_ids(session) if gid != game_id])
+    session.commit()
+    return _pool_out(session)
+
+
+@router.get("/suggestions")
+def suggestions(session: Session = Depends(get_session)):
+    """El que mejor encaja y uno por cada criterio."""
+    from ..suggest import CRITERIA, overview
+
+    schedule = _schedule(session)
+    best, rows = overview(session, schedule)
+    leaving = schedule.next_to_finish
+    return {
+        "free": len(schedule.free),
+        # Lo que sigues jugando, para cuando acabas uno
+        "playing": [
+            sl.current.game.name for sl in schedule.lanes if sl.current and sl.current.start and sl.current.start <= schedule.today
+        ],
+        "frees_on": leaving.current.end if leaving and not schedule.free else None,
+        "best": candidate_out(session, best, 4) if best else None,
+        "criteria": [
+            {"key": c.key, "title": c.title, "text": text, "game": candidate_out(session, si)} for c, si, text in rows
+        ],
+        "filters": [{"key": c.key, "label": c.label, "title": c.title} for c in CRITERIA],
+    }
+
+
+@router.get("/suggestions/list")
+def suggestion_list(criteria: str = "", limit: int = 40, session: Session = Depends(get_session)):
+    """La lista de un criterio, o de varios combinados («short,rated»)."""
+    from ..suggest import BY_KEY, ranked
+
+    keys = list(dict.fromkeys(k for k in criteria.split(",") if k))
+    if any(k not in BY_KEY for k in keys):
+        raise HTTPException(422, "No conozco ese criterio.")
+    rows = ranked(session, _schedule(session), keys)
+    return {"count": len(rows), "results": [{**candidate_out(session, si), "text": text} for si, text in rows[:limit]]}

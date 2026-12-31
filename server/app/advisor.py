@@ -18,23 +18,65 @@ SHORT = 15.0
 LIKED = 8  # nota (de 10) a partir de la que un juego te gustó
 
 
+# Los factores de «Ver por qué», en el orden en que se enseñan
+FACTORS = {
+    "variety": "Variedad",
+    "taste": "Tus gustos",
+    "wish": "Tus ganas",
+    "saga": "La saga",
+    "started": "Lo que llevas",
+    "rated": "Valoración",
+    "length": "Duración",
+    "price": "Precio",
+    "waiting": "Tiempo esperando",
+    "dropped": "Lo que sueles dejar",
+}
+
+
 @dataclass
 class Score:
     points: float = 0.0
     _reasons: list[tuple[float, str]] = field(default_factory=list)
-    angles: dict[str, float] = field(default_factory=dict)  # enfoque (corto, oferta…) -> puntos que aporta
+    parts: dict[str, list[tuple[float, Optional[str]]]] = field(default_factory=dict)  # factor -> (puntos, texto)
 
-    def add(self, points: float, reason: Optional[str] = None, angle: Optional[str] = None, shown: float = 1.0) -> None:
-        """`shown`: cuánto cuenta el motivo a la hora de enseñarlo (los que se repiten en todos dicen poco)."""
+    def add(self, points: float, reason: Optional[str] = None, factor: Optional[str] = None, shown: float = 1.0, note: Optional[str] = None) -> None:
+        """`shown`: cuánto cuenta el motivo a la hora de enseñarlo (los que se repiten en todos dicen poco).
+
+        `note`: lo que se cuenta en «Ver por qué» cuando no es un motivo a favor.
+        """
         self.points += points
-        if angle and points > 0:
-            self.angles[angle] = points
+        if factor:
+            self.parts.setdefault(factor, []).append((points, reason or note))
         if reason and points > 0:
             self._reasons.append((points * shown, reason))
 
     def reasons(self, limit: int = 3) -> list[str]:
         """Los motivos que más han pesado, de más a menos."""
         return [r for _, r in sorted(self._reasons, key=lambda pr: -pr[0])[:limit]]
+
+    def of(self, factor: str) -> float:
+        return sum(p for p, _ in self.parts.get(factor, []))
+
+    def text_of(self, factor: str) -> Optional[str]:
+        """El motivo a favor que más pesa de un factor."""
+        best = max(((p, t) for p, t in self.parts.get(factor, []) if t and p > 0), default=None, key=lambda pt: pt[0])
+        return best[1] if best else None
+
+    def factors(self) -> list[dict]:
+        """Lo que juega a favor y en contra, factor a factor, para «Ver por qué»."""
+        out = []
+        for key, label in FACTORS.items():
+            texts = [t for _, t in sorted(self.parts.get(key, []), key=lambda pt: -abs(pt[0])) if t]
+            if not texts:
+                continue
+            total = self.of(key)
+            verdict = "favor" if total > 1 else "contra" if total < -1 else "neutro"
+            out.append({"key": key, "label": label, "verdict": verdict, "text": " ".join(sentence(t) for t in texts)})
+        return out
+
+
+def sentence(text: str) -> str:
+    return text[:1].upper() + text[1:] + "."
 
 
 def because(reasons: list[str]) -> Optional[str]:
@@ -139,9 +181,10 @@ def _taste(score: Score, family: Optional[str], profile: Profile) -> None:
     if n >= 2 and avg >= LIKED:
         score.add(8, f"sueles puntuar alto los {family} ({stars_text(avg)} de media)", "taste")
     elif n >= 2 and avg <= 5:
-        score.add(-8)
-    if profile.dropped.get(family or "", 0) >= 0.4:
-        score.add(-12)  # de los que sueles dejar a medias
+        score.add(-8, None, "taste", note=f"sueles puntuar bajo los {family} ({stars_text(avg)} de media)")
+    dropped = profile.dropped.get(family or "", 0)
+    if dropped >= 0.4:
+        score.add(-12, None, "dropped", note=f"abandonas el {round(dropped * 100)} % de los {family} que empiezas")
 
 
 def _alike(score: Score, game: Game, profile: Profile) -> None:
@@ -149,7 +192,7 @@ def _alike(score: Score, game: Game, profile: Profile) -> None:
     others = [(g, r) for g, r in profile.games if g.id != game.id]
     mine = traits_of(game)
     if mine and profile.traits:
-        score.add(max(min(6 * sum(profile.traits.get(t, 0) for t in mine) / len(mine), 8), -8))
+        score.add(max(min(6 * sum(profile.traits.get(t, 0) for t in mine) / len(mine), 8), -8), factor="taste")
     for other, rating in others:
         if game.igdb_id and any(x.get("igdb_id") == game.igdb_id for x in other.similar or []):
             score.add(13, f"se parece a {other.name}, que puntuaste con {stars_text(rating)}", "taste")
@@ -174,27 +217,27 @@ def _priority(score: Score, entry: Optional[Entry]) -> None:
     if entry is None:
         return
     if entry.priority == "Alta":
-        score.add(24, "le pusiste prioridad alta")
+        score.add(24, "le pusiste prioridad alta", "wish")
     elif entry.priority == "Media":
-        score.add(8, "le pusiste prioridad media")
+        score.add(8, "le pusiste prioridad media", "wish")
     elif entry.priority == "Baja":
-        score.add(-10)
+        score.add(-10, None, "wish", note="le pusiste prioridad baja")
     if entry.favourite:
-        score.add(8, "lo tienes en favoritos")
+        score.add(8, "lo tienes en favoritos", "wish")
 
 
 def _plans(score: Score, game: Game, profile: Profile) -> None:
     """Tus objetivos y el orden de las sagas."""
     goal = profile.goals.get(game.id)
     if goal:
-        score.add(22, f"es uno de tus objetivos de {goal}")
+        score.add(22, f"es uno de tus objetivos de {goal}", "wish")
     base, n = saga(game.name)
     if n > 1:
         previous = (base, n - 1)
         if previous in profile.finished:
-            score.add(10, f"continúa {profile.finished[previous]}, que ya terminaste", "taste")
+            score.add(10, f"continúa {profile.finished[previous]}, que ya terminaste", "saga")
         elif previous in profile.waiting:
-            score.add(-14)  # antes va el anterior
+            score.add(-14, None, "saga", note=f"antes va {profile.waiting[previous]}, que aún no has terminado")
 
 
 @dataclass
@@ -214,73 +257,67 @@ def _change(score: Score, family: Optional[str], last: Optional[Last], points: f
             score.add(-points)
 
 
-# ---------------------------------------------------------------- Qué carril juega después
+# ---------------------------------------------------------------- A cuál de los huecos le toca
 
 
 @dataclass
 class Turn:
-    """Un carril que espera, visto cuando queda un hueco libre."""
+    """Un juego de los huecos que espera, visto cuando acabas otro."""
 
-    code: str
     family: Optional[str]
     game: Game
     entry: Optional[Entry]
-    remaining: Optional[float]  # del juego que entraría
-    games: int  # pendientes en el carril
-    load: float  # horas pendientes en el carril
-    waited: Optional[float]  # días desde su último turno; None = aún no ha tenido ninguno
+    remaining: Optional[float]
+    waited: Optional[float]  # días que lleva esperando; None = desde siempre
 
 
-def score_turn(turn: Turn, others: list[Turn], last: list[Last], playing: list[Last], profile: Profile) -> Score:
-    """Puntos de que le toque ahora a este carril. `last`: lo terminado, de lo más nuevo a lo más viejo."""
+def score_turn(turn: Turn, last: list[Last], profile: Profile) -> Score:
+    """Puntos de jugar ahora a este. `last`: lo terminado, de lo más nuevo a lo más viejo."""
     s = Score()
     recent = last[0] if last else None
-    _change(s, turn.family, recent, 26)
+    if recent and recent.family and turn.family:
+        s.add(26 if turn.family != recent.family else -26)
     if len(last) > 1 and turn.family and turn.family == last[1].family:
         s.add(-8)  # tampoco volver enseguida al género de hace dos juegos
-
-    # Que los carriles bajen a la vez: antes el que más tiene por delante
-    top = max((o.load for o in others), default=0.0)
-    if turn.load > 0 and top > 0:
-        most = turn.load >= top and len(others) > 1
-        games = f"{turn.games} juego" + ("" if turn.games == 1 else "s")
-        s.add(25 * turn.load / top, f"de los carriles que esperan, {turn.code} es al que más le queda ({games}, {hours_text(turn.load)})" if most else None)
-
-    # Y que ninguno se quede olvidado
-    if turn.waited == 0:
-        s.add(-12)  # acaba de tener su turno: mejor que roten
+    # Que ninguno se quede olvidado
     waited = 120.0 if turn.waited is None else turn.waited
-    known = [o.waited for o in others if o.waited is not None]
-    reason = None
-    if turn.waited is None and known:
-        reason = f"{turn.code} aún no ha tenido turno"
-    elif turn.waited is not None and turn.waited >= 21 and turn.waited >= max(known) and len(known) == len(others) > 1:
-        reason = f"{turn.code} es el que más tiempo lleva sin turno ({time_text(turn.waited)})"
-    s.add(20 * min(waited / 120.0, 3.0), reason)
-
+    s.add(20 * min(waited / 120.0, 3.0))
     _priority(s, turn.entry)
     _plans(s, turn.game, profile)
     played = turn.entry.hours_played if turn.entry else 0
     if played and played >= 1:
-        s.add(16, f"ya llevas {hours_text(played)}")
+        s.add(16)
     if turn.remaining is not None and recent and recent.hours and recent.hours >= LONG and turn.remaining <= SHORT:
-        s.add(10, f"es corto ({hours_text(turn.remaining)}) y vienes de uno largo")
-    if playing and turn.family and all(p.family for p in playing):
-        s.add(4, f"no repite género con {playing[0].name}, que sigues jugando")
+        s.add(10)
     _taste(s, turn.family, profile)
     return s
 
 
-# ---------------------------------------------------------------- Sugerir (Reserva y wishlist)
+# ---------------------------------------------------------------- Qué entra en un hueco (Reserva y wishlist)
 
 
 @dataclass
 class Context:
     today: date
     hours_per_day: float
-    last: Optional[Last]  # lo que juegas en ese carril o lo último que has terminado
-    queued: dict[str, float]  # horas en los carriles por género
+    last: Optional[Last]  # el que deja el hueco o lo último que has terminado
+    busy: dict[str, str]  # género -> juego que lo ocupa en los demás huecos
     profile: Profile
+    touched: dict[str, tuple[date, bool]] = field(default_factory=dict)  # género -> (última vez, si solo se sabe el año)
+
+
+STALE_GENRE = 120  # días sin tocar un género a partir de los que apetece volver
+MONTHS_ES = 30.4
+
+
+def genre_text(family: str, touched: Optional[tuple[date, bool]], today: date) -> str:
+    """«lo último de Soulslike fue hace unos 9 meses»."""
+    if touched is None:
+        return f"no consta que hayas jugado a ninguno de {family}"
+    day, only_year = touched
+    if only_year:
+        return f"lo último de {family} que consta es de {day.year}"
+    return f"lo último de {family} fue hace {time_text((today - day).days)}"
 
 
 def _money(deal: dict) -> str:
@@ -293,76 +330,63 @@ def score_candidate(
     game: Game, entry: Entry, family: Optional[str], hours: Optional[float], deal: Optional[dict], owned: bool, ctx: Context
 ) -> Score:
     s = Score()
-    new = bool(family and ctx.queued and family not in ctx.queued)
-    changes = bool(family and ctx.last and ctx.last.family and ctx.last.family != family)
-    if changes:
-        s.add(18, None if new else f"cambias de {ctx.last.family} a {family}", shown=0.5)
-    elif family and ctx.last and ctx.last.family == family:
-        s.add(-18)
-    if new:
-        s.add(16, f"cambias a {family}, que no tienes en ningún carril" if changes else f"no tienes nada de {family} en los carriles", "new")
-    elif family and ctx.queued:
-        total = sum(ctx.queued.values())
-        share = ctx.queued[family] / total if total else 0
-        if share > 0.3:
-            s.add(-14 * min(share / 0.6, 1.0))  # de ese género ya vas servido
+    busy_with = ctx.busy.get(family) if family else None
+    if busy_with:
+        s.add(-18, None, "variety", note=f"ya tienes otro {family} en los huecos: {busy_with}")
+    elif family and ctx.busy:
+        s.add(16, f"no tienes nada de {family} en los demás huecos", "variety", shown=0.5)
+    if ctx.last and ctx.last.family and family:
+        if ctx.last.family != family:
+            s.add(18, f"cambias de {ctx.last.family} a {family}", "variety", shown=0.5)
+        else:
+            s.add(-18, None, "variety", note=f"repite género con {ctx.last.name}")
+    touched = ctx.touched.get(family) if family else None
+    if touched and (ctx.today - touched[0]).days >= STALE_GENRE:
+        s.add(12, genre_text(family, touched, ctx.today), "variety")
     _priority(s, entry)
     _plans(s, game, ctx.profile)
 
     if hours is not None and hours > 0:
         pace = f", a tu ritmo {time_text(hours / ctx.hours_per_day)}" if ctx.hours_per_day > 0 else ""
+        size = f"{hours_text(hours)}{pace}"
         if ctx.last and (ctx.last.hours or 0) >= LONG and hours <= SHORT:
-            s.add(16, f"es corto después de {ctx.last.name} ({hours_text(hours)}{pace})", "short")
+            s.add(16, f"es corto después de {ctx.last.name} ({size})", "length")
         elif hours <= SHORT:
-            s.add(12, f"es corto ({hours_text(hours)}{pace})", "short")
+            s.add(12, f"es corto ({size})", "length")
         elif hours <= 30:
-            s.add(5, f"no es muy largo ({hours_text(hours)}{pace})")
+            s.add(5, f"no es muy largo ({size})", "length")
         elif hours > 70:
-            s.add(-10)
+            s.add(-10, None, "length", note=f"es largo ({size})")
+        else:
+            s.add(0, None, "length", note=size)
+    else:
+        s.add(0, None, "length", note="no se sabe cuánto dura")
 
     if entry.hours_played and entry.hours_played >= 1:
         s.add(14, f"ya llevas {hours_text(entry.hours_played)}", "started")
     if entry.status == Status.pausado:
-        s.add(-20)
+        s.add(-20, None, "started", note="lo tienes en pausa")
 
     if owned:
         s.add(10)
-        months = (ctx.today - entry.added_at.date()).days / 30.4
+        months = (ctx.today - entry.added_at.date()).days / MONTHS_ES
         if months >= 6:
-            s.add(5, f"lleva {round(months)} meses en la Reserva")
-    elif deal:
-        if deal.get("at_low"):
-            s.add(15, f"está en su mínimo histórico ({_money(deal)})", "deal")
-        elif (deal.get("cut") or 0) >= 50:
-            s.add(9, f"está rebajado un {deal['cut']} % ({_money(deal)})", "deal")
+            s.add(5, f"lleva {round(months)} meses en la Reserva", "waiting")
+    elif deal and deal.get("at_low"):
+        s.add(15, f"está en su mínimo histórico ({_money(deal)})", "price")
+    elif deal and (deal.get("cut") or 0) >= 50:
+        s.add(9, f"está rebajado un {deal['cut']} % ({_money(deal)})", "price")
+    elif deal and deal.get("price") is not None:
+        s.add(0, None, "price", note=f"cuesta {_money(deal)}")
 
     _alike(s, game, ctx.profile)
     _taste(s, family, ctx.profile)
 
     if game.rating is not None:
         good = max(min((game.rating - 70) / 20, 1.0), -0.5)
-        s.add(9 * good, f"está muy bien valorado ({round(game.rating)} de 100 en IGDB)" if game.rating >= 85 else None)
+        text = f"{round(game.rating)} de 100 en IGDB"
+        if game.rating >= 85:
+            s.add(9 * good, f"está muy bien valorado ({text})", "rated")
+        else:
+            s.add(9 * good, None, "rated", note=text)
     return s
-
-
-BEST = "El que mejor te encaja"
-ANGLES = {
-    "started": "Para retomarlo",
-    "short": "Para acabar pronto",
-    "deal": "Buen momento para comprarlo",
-    "taste": "Por lo que te gusta",
-    "new": "Para variar",
-}
-
-
-def headlines(scores: list[Score]) -> list[Optional[str]]:
-    """Un titular para cada propuesta: la primera es la mejor; las demás, por lo que destacan (sin repetir)."""
-    out: list[Optional[str]] = [BEST] if scores else []
-    used: set[str] = set()
-    for s in scores[1:]:
-        free = {a: p for a, p in s.angles.items() if a not in used}
-        angle = max(free, key=lambda a: free[a]) if free else None
-        if angle:
-            used.add(angle)
-        out.append(ANGLES[angle] if angle else None)
-    return out

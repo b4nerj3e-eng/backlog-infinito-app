@@ -31,20 +31,19 @@ def test_lanes_and_finishing_a_game(client):
     _load(client)
     data = client.get("/api/lanes", params={"today": "2026-12-12"}).json()
     assert data["hours_per_day"] == 2
-    assert data["pending"] == 4
+    # Cada hueco, un juego; el resto de las colas del Excel está en la Reserva, con lo que ya había en ella
+    assert (data["pending"], data["free"], data["reserve"]) == (2, 0, 4)
     c1 = data["lanes"][0]
     assert c1["code"] == "C1"
     assert c1["current"]["name"] == "Star Wars Outlaws"
     assert c1["current"]["end"] == "2026-12-31"
     assert data["next_to_finish"]["code"] == "C1"
-    assert data["next_to_finish"]["next_game"] == "Tales of Vesperia: Definitive Edition"
 
     item_id = c1["current"]["item_id"]
     data = client.post(f"/api/lanes/items/{item_id}/done", json={"finished_on": "2026-12-20"}).json()
-    c1 = data["lanes"][0]
-    assert c1["current"]["name"] == "Tales of Vesperia: Definitive Edition"
-    assert c1["current"]["status"] == "jugando"
-    game = client.get(f"/api/games/{c1['items'][0]['id']}").json()
+    # El hueco se queda libre hasta que elijas
+    assert data["lanes"][0]["current"] is None and data["free"] == 1 and data["reserve"] == 4
+    game = client.get(f"/api/games/{c1['current']['id']}").json()
     assert game["status"] == "terminado"
     assert game["lane"]["done"] is True
 
@@ -73,35 +72,108 @@ def test_lanes_bring_wide_art(client, session):
     assert url() == "https://images.igdb.com/cabecera.jpg"
 
 
-def test_today_row_has_lane_color(client):
+def test_today_row_says_the_subgenre(client):
     _load(client)
     lane = client.get("/api/lanes").json()["lanes"][0]
     client.put(f"/api/lanes/active/{lane['current']['id']}", json={"active": True})
     row = next(r for r in client.get("/api/relleno").json()["today"] if r["kind"] == "backlog")
-    assert (row["badge"], row["color"]) == ("C1", lane["color"])
-    assert row["color"]
+    assert row["badge"] == lane["current"]["subgenre"]["label"]
 
 
-def test_reorder_and_move_between_lanes(client):
+def _reserve(client):
+    data = client.get("/api/lanes/reserve").json()
+    return [g["name"] for g in data["next"]], [g["name"] for g in data["rest"]], {g["name"]: g for g in data["next"] + data["rest"]}
+
+
+def test_next_ones_go_first_unless_they_repeat_subgenre(client):
     _load(client)
-    lanes = client.get("/api/lanes").json()["lanes"]
-    c1_ids = [i["item_id"] for i in lanes[0]["items"]]
-    data = client.put("/api/lanes/C1/order", json={"item_ids": list(reversed(c1_ids))}).json()
-    assert data["lanes"][0]["current"]["name"] == "Tales of Vesperia: Definitive Edition"
+    pinned, rest, games = _reserve(client)
+    assert pinned == [] and set(rest) == {"Tales of Vesperia: Definitive Edition", "Starfield", "Ys IX: Monstrum Nox", "Anonymous;Code"}
+    # Los que venían de las colas conservan el orden en que tocaban
+    queued = sorted((g for g in games.values() if g["name"] in ("Tales of Vesperia: Definitive Edition", "Starfield")), key=lambda g: g["order"])
+    assert [g["name"] for g in queued] == ["Tales of Vesperia: Definitive Edition", "Starfield"]
+    assert "Ya lo tenías en cola" in " ".join(f["text"] for f in games["Starfield"]["factors"])
 
-    data = client.patch(f"/api/lanes/items/{c1_ids[0]}", json={"lane_code": "C2", "position": 1}).json()
-    assert data["lanes"][1]["current"]["name"] == "Star Wars Outlaws"
-    assert len(data["lanes"][0]["items"]) == 1
+    ids = [games["Starfield"]["id"], games["Ys IX: Monstrum Nox"]["id"]]
+    out = client.put("/api/lanes/next", json={"game_ids": ids}).json()
+    assert [g["id"] for g in out["next"]] == ids
+    up = client.get("/api/lanes").json()["next_to_finish"]["next_up"]
+    assert up["game"] == "Starfield" and up["why"].startswith("Porque lo tienes en «Los siguientes»")
+
+    # Si repite subgénero con otro hueco (Tactics Ogre), espera y pasa el siguiente
+    subs = client.get("/api/subgenres").json()
+    srpg = next(s for s in subs if s["family"] == "SRPG / Táctico")
+    client.patch(f"/api/games/{ids[0]}/entry", json={"subgenre_id": srpg["id"]})
+    assert client.get("/api/lanes").json()["next_to_finish"]["next_up"]["game"] == "Ys IX: Monstrum Nox"
+    waiting = _reserve(client)[2]["Starfield"]
+    assert waiting["block"] == "repeated" and "Tactics Ogre: Reborn" in waiting["block_text"]
+
+
+def test_entering_a_slot(client):
+    _load(client)
+    games = _reserve(client)[2]
+    pick, other = games["Starfield"]["id"], games["Ys IX: Monstrum Nox"]["id"]
+    # Con los huecos llenos no cabe nada más
+    assert client.post("/api/lanes/enter", json={"game_id": pick}).status_code == 409
+    r = client.put(f"/api/games/{pick}/place", json={"place": "lane:C1"})
+    assert r.status_code == 422 and "ocupados" in r.json()["detail"]
+    assert client.get(f"/api/games/{pick}").json()["place"].startswith("list:")  # sigue donde estaba
+
+    # Cambiarlo por otro: el que sale vuelve a la Reserva
+    c1 = client.get("/api/lanes").json()["lanes"][0]["current"]
+    data = client.post("/api/lanes/enter", json={"game_id": pick, "replace": c1["id"], "active": True}).json()
+    current = data["lanes"][0]["current"]
+    assert current["id"] == pick and current["active"] and current["status"] == "jugando"
+    assert "Star Wars Outlaws" in _reserve(client)[2]
+    assert client.post("/api/lanes/enter", json={"game_id": pick}).status_code == 409
+
+    # Al quedar uno libre, entra ahí
+    data = client.delete(f"/api/lanes/items/{current['item_id']}").json()
+    assert data["free"] == 1
+    data = client.post("/api/lanes/enter", json={"game_id": other}).json()
+    assert data["free"] == 0 and data["lanes"][0]["current"]["id"] == other
+
+
+def test_old_queues_move_to_the_reserve_once(client, session):
+    """Al actualizar: cada carril se queda con lo que juegas y su cola pasa a la Reserva sin perder nada."""
+    from sqlmodel import select
+
+    from app.models import Game, Lane, LaneItem
+    from app.pool import flatten_queues, reserve_ids
+
+    _load(client)
+    names = {g.name: g.id for g in session.exec(select(Game)).all()}
+    c2 = session.exec(select(Lane).where(Lane.code == "C2")).one()
+    # Una base de antes: C2 con cola, y lo que juegas de verdad no es el primero
+    for n, name in enumerate(("GTA de prueba", "Otro de prueba")):
+        gid = client.post("/api/games", json={"name": name}).json()["id"]
+        client.put(f"/api/games/{gid}/place", json={"place": "wishlist"})
+        session.add(LaneItem(lane_id=c2.id, game_id=gid, position=900 + n, notes=f"nota {n}"))
+        names[name] = gid
+    session.commit()
+    client.put(f"/api/lanes/active/{names['Otro de prueba']}", json={"active": True})
+    before = {li.game_id for li in session.exec(select(LaneItem).where(LaneItem.done == False)).all()} | reserve_ids(session)  # noqa: E712
+    assert flatten_queues(session) == 2
+    session.commit()
+    assert flatten_queues(session) == 0
+    lanes = client.get("/api/lanes").json()["lanes"]
+    assert lanes[1]["current"]["name"] == "Otro de prueba"
+    after = {li.game_id for li in session.exec(select(LaneItem).where(LaneItem.done == False)).all()} | reserve_ids(session)  # noqa: E712
+    assert after == before
+    assert client.get(f"/api/games/{names['Tactics Ogre: Reborn']}").json()["status"] == "pendiente"
 
 
 def test_suggestions_skip_busy_subgenres(client):
     _load(client)
-    # C1 juega Outlaws (Mundo abierto); C2 juega Tactics Ogre (SRPG).
-    res = client.get("/api/lanes/C1/suggestions").json()["results"]
-    names = [r["name"] for r in res]
-    assert names[0] == "Ys IX: Monstrum Nox"  # Reserva, prioridad alta
-    assert "Anonymous;Code" in names and "Granblue Fantasy: Relink" in names
-    assert all(r["subgenre"] is None or r["subgenre"]["family"] != "SRPG / Táctico" for r in res)
+    # Se libera el de Outlaws; en el otro hueco sigue Tactics Ogre (SRPG).
+    subs = client.get("/api/subgenres").json()
+    srpg = next(s for s in subs if s["family"] == "SRPG / Táctico")
+    ys = _reserve(client)[2]["Ys IX: Monstrum Nox"]["id"]
+    client.patch(f"/api/games/{ys}/entry", json={"subgenre_id": srpg["id"]})
+    out = client.get("/api/lanes/suggestions").json()
+    assert out["best"]["id"] != ys and all(c["game"]["id"] != ys for c in out["criteria"])
+    rows = client.get("/api/lanes/suggestions/list").json()["results"]
+    assert rows[-1]["id"] == ys and rows[-1]["block"] == "repeated"  # en la lista sí, al final
 
 
 def test_collection_grouping_and_sorting(client):
@@ -129,7 +201,7 @@ def test_collection_grouping_and_sorting(client):
     lists = client.get("/api/lists").json()
     reserva = next(l for l in lists if l["role"] == "reserva")
     data = client.get("/api/games", params={"list_id": reserva["id"], "group": "none", "sort": "name"}).json()
-    assert data["count"] == 2
+    assert data["count"] == 4  # los 2 que ya había y los 2 de las colas
 
 
 def test_add_game_from_search_into_a_lane(client, fake_metadata):
@@ -137,6 +209,11 @@ def test_add_game_from_search_into_a_lane(client, fake_metadata):
     igdb.games[999] = {"name": "Tales of Arise", "genres": ["Role-playing (RPG)"], "summary": "Dos mundos."}
     hltb_times["Tales of Arise"] = {"hltb_id": 1, "main": 34.5, "extra": 51.0, "complete": 90.0}
     _load(client)
+    c2 = client.get("/api/lanes").json()["lanes"][1]["current"]
+    body = {"igdb_id": 999, "destination": "lane"}
+    assert client.post("/api/games", json=body).status_code == 409  # no queda hueco
+    client.delete(f"/api/games/{client.get('/api/search', params={'q': 'arise'}).json()['results'][0]['game_id'] or 0}")
+    client.delete(f"/api/lanes/items/{c2['item_id']}")
 
     found = client.get("/api/search", params={"q": "arise"}).json()["results"]
     assert found[0]["igdb_id"] == 999 and found[0]["in_collection"] is False
@@ -312,19 +389,12 @@ def test_platforms_stats_and_backup_roundtrip(client, tmp_path):
     assert bad.status_code == 422
 
 
-def test_clashes_and_play_now(client):
+def test_clashes_are_listed(client):
     _load(client)
     lanes = client.get("/api/lanes", params={"today": "2026-12-12"}).json()
     for lane in lanes["lanes"]:
         for it in lane["items"]:
             assert isinstance(it["clashes"], list)
-    sug = client.get("/api/lanes/C1/suggestions").json()
-    assert "busy" in sug and sug["current"] is not None
-    if sug["results"]:
-        pick = sug["results"][0]["id"]
-        out = client.post("/api/lanes/C1/items", json={"game_id": pick, "now": True}).json()
-        c1 = next(l for l in out["lanes"] if l["code"] == "C1")
-        assert c1["current"]["id"] == pick
 
 
 def test_wishlist_deals(client):
@@ -699,18 +769,19 @@ def test_auto_subgenres(client, session):
 def test_place_is_exclusive(client):
     _load(client)
     lists = {l["name"]: l["id"] for l in client.get("/api/lists").json()} if isinstance(client.get("/api/lists").json(), list) else {}
-    gid = client.get("/api/lanes").json()["lanes"][0]["items"][1]["id"]
-    assert client.get(f"/api/games/{gid}").json()["place"].startswith("lane:")
+    gid = _reserve(client)[2]["Starfield"]["id"]
+    assert client.get(f"/api/games/{gid}").json()["place"].startswith("list:")
     assert gid in [g["id"] for grp in client.get("/api/games", params={"view": "pending", "group": "none"}).json()["groups"] for g in grp["items"]]
-    rid = client.post("/api/lists", json={"name": "Reserva X"}).json()["id"]
+    rid = client.post("/api/lists", json={"name": "Otra lista"}).json()["id"]
     out = client.put(f"/api/games/{gid}/place", json={"place": f"list:{rid}"}).json()
     assert out["place"] == f"list:{rid}"
     assert gid not in [g["id"] for grp in client.get("/api/games", params={"view": "pending", "group": "none"}).json()["groups"] for g in grp["items"]]
     out = client.put(f"/api/games/{gid}/place", json={"place": "wishlist"}).json()
     assert out["place"] == "wishlist" and out["wishlist"] and not out["in_collection"]
     assert gid not in [g["id"] for grp in client.get("/api/games", params={"view": "all", "group": "none"}).json()["groups"] for g in grp["items"]]
-    out = client.put(f"/api/games/{gid}/place", json={"place": "lane:C2"}).json()
-    assert out["place"] == "lane:C2" and out["in_collection"]
+    client.delete(f"/api/lanes/items/{client.get('/api/lanes').json()['lanes'][1]['current']['item_id']}")
+    out = client.put(f"/api/games/{gid}/place", json={"place": "lane:C1"}).json()
+    assert out["place"] == "lane:C2" and out["in_collection"]  # C1 está ocupado: va al que queda libre
 
 
 def test_merge_notion_duplicates(client, engine):
@@ -873,15 +944,18 @@ def test_bulk_edit(client):
     assert "Prueba" not in client.get(f"/api/games/{ids[0]}").json()["tags"]
 
 
-def test_finishing_active_game_marks_the_next_as_playing(client):
+def test_finishing_a_game_leaves_the_slot_to_you(client):
     _load(client)
-    client.put("/api/settings", json={"parallel_games": 1})
-    data = client.get("/api/lanes").json()
-    outlaws = data["lanes"][0]["current"]
+    outlaws = client.get("/api/lanes").json()["lanes"][0]["current"]
     client.put(f"/api/lanes/active/{outlaws['id']}", json={"active": True})
+    planned = client.get("/api/lanes").json()["next_to_finish"]["next_up"]
+    assert planned["why"].startswith("Porque ")
     data = client.post(f"/api/lanes/items/{outlaws['item_id']}/done", json={}).json()
-    playing = [l["current"]["name"] for l in data["lanes"] if l["current"] and l["current"]["active"]]
-    assert playing == ["Tactics Ogre: Reborn"]
+    assert not any(l["current"] and l["current"]["active"] for l in data["lanes"])  # nada entra solo
+    out = client.get("/api/lanes/suggestions").json()
+    assert out["free"] == 1 and out["playing"] == ["Tactics Ogre: Reborn"]
+    # Lo que se propone es lo que se anunciaba
+    assert out["best"]["id"] == planned["game_id"]
 
 
 def test_today_goal_uses_set_hours_and_keeps_marked_goal(client, session):
@@ -959,20 +1033,22 @@ def test_collection_search_includes_wishlist(client):
     assert "Granblue Fantasy: Relink" not in names()  # «Todo» sigue sin la wishlist
 
 
-def test_adding_a_game_fills_its_subgenre_and_recommends_a_lane(client, fake_metadata):
+def test_adding_a_game_fills_its_subgenre_and_says_if_it_fits(client, fake_metadata):
     igdb, _, _ = fake_metadata
     igdb.games[901] = {"name": "Granblue Fantasy: Relink", "genres": ["Role-playing (RPG)"], "developers": ["Cygames"]}
     igdb.games[902] = {"name": "Sin datos"}
     _load(client)
-    lanes = client.get("/api/lanes").json()["lanes"]
 
     hints = client.get("/api/add-hints", params={"igdb_id": 901}).json()
     assert hints["subgenre"]["label"] == "JRPG" and hints["subgenre"]["source"] == "igdb"
-    assert hints["lane"]["code"] in {l["code"] for l in lanes} and hints["lane"]["reason"]
-    # Sin subgénero que choque, el de menos horas de todos
-    lightest = min(lanes, key=lambda l: l["remaining_hours"])
+    assert hints["slot"] == {"code": None, "free": 0, "warning": None}
+    c1 = client.get("/api/lanes").json()["lanes"][0]["current"]
+    client.delete(f"/api/lanes/items/{c1['item_id']}")
+    tactics = client.get("/api/lanes").json()["lanes"][1]["current"]
+    hints = client.get("/api/add-hints", params={"igdb_id": 901, "subgenre_id": tactics["subgenre"]["id"]}).json()
+    assert hints["slot"]["code"] == "C1" and "Tactics Ogre: Reborn" in hints["slot"]["warning"]
     hints = client.get("/api/add-hints", params={"igdb_id": 902}).json()
-    assert hints["subgenre"] is None and hints["lane"]["code"] == lightest["code"]
+    assert hints["subgenre"] is None and hints["slot"]["free"] == 1
 
     # Al añadirlo sin elegir subgénero, se pone solo; si se elige otro, manda el elegido
     game = client.post("/api/games", json={"igdb_id": 901}).json()
@@ -989,6 +1065,7 @@ def test_moving_out_of_the_wishlist_fills_the_subgenre(client, fake_metadata):
     _load(client)
     gid = client.post("/api/games", json={"igdb_id": 901, "destination": "wishlist"}).json()["id"]
     client.patch(f"/api/games/{gid}/entry", json={"clear_subgenre": True})
+    client.delete(f"/api/lanes/items/{client.get('/api/lanes').json()['lanes'][0]['current']['item_id']}")
     game = client.put(f"/api/games/{gid}/place", json={"place": "lane:C1"}).json()
     assert game["subgenre"]["label"] == "JRPG" and game["lane"]["code"] == "C1"
 
@@ -998,11 +1075,11 @@ def test_removing_from_a_lane_goes_back_to_reserva(client, session):
 
     _load(client)
     c1 = client.get("/api/lanes").json()["lanes"][0]
-    current, following = [i for i in c1["items"] if not i["done"]][:2]
+    current = c1["current"]
     client.put(f"/api/lanes/active/{current['id']}", json={"active": True})
     assert active_games(session) == [current["id"]]
     out = client.delete(f"/api/lanes/items/{current['item_id']}").json()
-    assert out["lanes"][0]["current"]["id"] == following["id"]
+    assert out["lanes"][0]["current"] is None
     reserva = next(l for l in client.get("/api/lists").json() if l["role"] == "reserva")
     game = client.get(f"/api/games/{current['id']}").json()
     assert game["place"] == f"list:{reserva['id']}" and game["lane"] is None
@@ -1092,27 +1169,101 @@ def test_suggestions_explain_themselves(client, session):
     add("Sin publicar", wishlist=True, release_date=date.today() + timedelta(days=90))
     session.commit()
 
-    out = client.get("/api/lanes/C1/suggestions").json()
-    res = {r["name"]: " · ".join(r["why"]) for r in out["results"]}
-    assert out["results"][0]["name"] == "Sekiro" and "le pusiste prioridad alta" in res["Sekiro"]
-    assert "mínimo histórico (9,99 €)" in res["Lies of P"]
-    assert "Soulslike, que no tienes en ningún carril" in res["Lies of P"]
-    assert out["results"][0]["headline"] == "El que mejor te encaja"
-    titles = [r["headline"] for r in out["results"] if r["headline"]]
-    assert "Buen momento para comprarlo" in titles and len(titles) == len(set(titles))
-    assert "Sin publicar" not in res  # aún no se puede jugar
-    assert out["playing"] is True
+    out = client.get("/api/lanes/suggestions").json()
+    best = out["best"]
+    assert best["name"] == "Sekiro" and "le pusiste prioridad alta" in best["why"]
+    factors = {f["key"]: f for f in best["factors"]}
+    assert factors["wish"]["verdict"] == "favor" and factors["taste"]["text"].startswith("Es de FromSoftware, como Elden Ring")
+    deal = next(c for c in out["criteria"] if c["key"] == "deal")
+    assert deal["game"]["name"] == "Lies of P" and deal["text"] == "Mínimo histórico, 9,99 €" and deal["game"]["source"] == "wishlist"
+    listed = [r["name"] for r in client.get("/api/lanes/suggestions/list", params={"criteria": "short,deal"}).json()["results"]]
+    assert listed == ["Lies of P"]  # el que no ha salido no se propone
 
 
-def test_finishing_says_what_enters_and_why(client):
+def test_criteria_lists_combining_and_not_now(client, session):
+    from sqlmodel import select
+
+    from app.models import Game
+
     _load(client)
-    client.put("/api/settings", json={"parallel_games": 1})
-    c1 = client.get("/api/lanes").json()["lanes"][0]["current"]
-    client.put(f"/api/lanes/active/{c1['id']}", json={"active": True})
-    planned = client.get("/api/lanes").json()["next_to_finish"]["next_up"]
-    assert planned["why"].startswith("Porque ")
-    out = client.post(f"/api/lanes/items/{c1['item_id']}/done", json={}).json()
-    assert out["entered"]["game_id"] == planned["game_id"] and out["entered"]["why"]
+    for name, main, rating in (("Corto y bueno", 5, 90), ("Corto y malo", 4, 71), ("Largo y bueno", 60, 95)):
+        gid = client.post("/api/games", json={"name": name}).json()["id"]
+        game = session.exec(select(Game).where(Game.id == gid)).one()
+        game.hltb_main, game.rating = main, rating
+        session.add(game)
+    session.commit()
+
+    def names(criteria):
+        return [r["name"] for r in client.get("/api/lanes/suggestions/list", params={"criteria": criteria}).json()["results"]]
+
+    assert names("short")[:2] == ["Corto y malo", "Corto y bueno"]
+    assert names("rated") == ["Largo y bueno", "Corto y bueno", "Corto y malo"]
+    assert names("short,rated")[0] == "Corto y bueno"
+    assert client.get("/api/lanes/suggestions/list", params={"criteria": "nada"}).status_code == 422
+    # Starfield: 42 h jugadas en Infinite Backlog y 0,7 en el Excel, que se importa después
+    assert names("resume") == []
+
+    top = {c["key"]: c for c in client.get("/api/lanes/suggestions").json()["criteria"]}
+    assert top["short"]["game"]["name"] == "Corto y malo" and top["short"]["text"].startswith("4 h, ")
+    assert "random" in top
+
+    # Uno distinto en cada criterio, para tener donde elegir
+    shown = [c["game"]["id"] for c in top.values()]
+    assert len(shown) == len(set(shown))
+    client.post(f"/api/lanes/next/{top['short']['game']['id']}")
+    second = next(c for c in client.get("/api/lanes/suggestions").json()["criteria"] if c["key"] == "short")
+    assert second["game"]["name"] == "Corto y bueno" and second["text"].endswith("después de Corto y malo")
+    client.put("/api/lanes/next", json={"game_ids": []})
+
+    gid = top["short"]["game"]["id"]
+    out = client.put(f"/api/lanes/snooze/{gid}", json={"on": True}).json()
+    assert next(g for g in out["rest"] if g["id"] == gid)["block"] == "snoozed"
+    assert names("short")[0] == "Corto y bueno"
+    client.put(f"/api/lanes/snooze/{gid}", json={"on": False})
+    assert names("short")[0] == "Corto y malo"
+
+
+def test_genre_you_have_not_touched_for_a_while(client, session):
+    from datetime import date, timedelta
+
+    from sqlmodel import select
+
+    from app.models import Entry, Game, PlaySession, Subgenre
+
+    _load(client)
+    today = date.today()
+
+    def add(name, family, done=None):
+        gid = client.post("/api/games", json={"name": name}).json()["id"]
+        sub = session.exec(select(Subgenre).where(Subgenre.family == family)).first() or Subgenre(family=family)
+        session.add(sub)
+        session.flush()
+        entry = session.exec(select(Entry).where(Entry.game_id == gid)).one()
+        entry.subgenre_id = sub.id
+        if done:
+            entry.status, entry.completion_date = "terminado", done
+        session.add(entry)
+        session.commit()
+        return gid
+
+    add("Souls viejo", "Soulslike", today - timedelta(days=270))
+    add("Souls por jugar", "Soulslike")
+    add("Novela vieja", "Visual novel", date(2023, 12, 31))  # de este solo se sabe el año
+    add("Novela por jugar", "Visual novel")
+    add("Puzle por jugar", "Puzle")
+    recent = add("Aventura vieja", "Aventura", date(2022, 5, 5))
+    add("Aventura por jugar", "Aventura")
+    session.add(PlaySession(game_id=recent, day=today - timedelta(days=5), minutes=60))
+    session.commit()
+
+    rows = client.get("/api/lanes/suggestions/list", params={"criteria": "genre"}).json()["results"]
+    texts = {r["name"]: r["text"] for r in rows}
+    ours = [r["name"] for r in rows if "por jugar" in r["name"]]
+    assert ours == ["Novela por jugar", "Souls por jugar", "Puzle por jugar"]  # la aventura la tocaste hace 5 días
+    assert texts["Novela por jugar"] == "Lo último de Visual novel que consta es de 2023"
+    assert texts["Souls por jugar"] == "Lo último de Soulslike fue hace unos 9 meses"
+    assert texts["Puzle por jugar"] == "No consta que hayas jugado a ninguno de Puzle"
+    assert session.exec(select(Game).where(Game.name == "Souls viejo")).one().id not in {r["id"] for r in rows}
 
 
 def test_advisor_learns_from_ratings_and_abandoned_games():
@@ -1133,7 +1284,7 @@ def test_advisor_learns_from_ratings_and_abandoned_games():
             *[rated(i, "MMO", status=Status.abandonado) for i in (4, 5, 6)],
         ]
     )
-    ctx = advisor.Context(today=date(2026, 12, 24), hours_per_day=1, last=None, queued={}, profile=profile)
+    ctx = advisor.Context(today=date(2026, 12, 24), hours_per_day=1, last=None, busy={}, profile=profile)
 
     def score(family=None, **kw):
         return advisor.score_candidate(Game(id=99, name="Nuevo", **kw), Entry(game_id=99), family, None, None, False, ctx)
@@ -1158,7 +1309,7 @@ def test_advisor_uses_goals_and_saga_order():
         (Game(id=2, name="Ys VIII: Lacrimosa"), Entry(game_id=2, in_collection=True), None),
     ]
     profile = advisor.profile_from(rows, goals={5: "diciembre"})
-    ctx = advisor.Context(today=date(2026, 12, 24), hours_per_day=1, last=None, queued={}, profile=profile)
+    ctx = advisor.Context(today=date(2026, 12, 24), hours_per_day=1, last=None, busy={}, profile=profile)
 
     def score(i, name):
         return advisor.score_candidate(Game(id=i, name=name), Entry(game_id=i), None, None, None, False, ctx)

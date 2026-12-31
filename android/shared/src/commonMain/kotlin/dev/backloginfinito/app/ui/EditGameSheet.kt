@@ -51,7 +51,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.backloginfinito.app.data.GameDetail
-import dev.backloginfinito.app.data.LaneHint
 import dev.backloginfinito.app.data.storeLabel
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -194,19 +193,17 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
       }
 
       val placeOptions = buildList {
-        allLanes.value?.lanes?.forEach { l ->
-          add(Triple("lane:${l.code}", "Carril ${l.code.removePrefix("C")}", Palette.parse(l.color)))
-        }
+        // En Carriles solo si ya está o si queda un hueco
+        val lane = game.place?.takeIf { it.startsWith("lane:") } ?: allLanes.value?.lanes?.firstOrNull { it.current == null }?.let { "lane:${it.code}" }
+        if (lane != null) add(Triple(lane, if (lane == game.place) "En un hueco de Carriles" else "Carriles (hay un hueco libre)", Palette.accent))
         allLists.value?.forEach { l -> add(Triple("list:${l.id}", l.name, chipColor(l.name))) }
         add(Triple("wishlist", "Wishlist", Palette.warning))
         if (status in listOf("terminado", "completado")) add(Triple(null, "En ningún sitio", Palette.textMuted))
       }
       Section("Dónde está") {
         PlacePicker(place, placeOptions) { place = it }
-        // Si aún no está en un carril, cuál le viene mejor
-        val hint = hints.value?.lane
-        if (hint != null && game.lane == null && status !in listOf("terminado", "completado", "abandonado")) {
-          LaneAdvice(hint, selected = place == "lane:${hint.code}") { place = "lane:${hint.code}" }
+        if (game.place?.startsWith("lane:") != true && place?.startsWith("lane:") == true) {
+          hints.value?.slot?.warning?.let { WarningText(it) }
         }
       }
 
@@ -369,10 +366,10 @@ fun EditGameSheet(game: GameDetail, onDismiss: () -> Unit, onSaved: (GameDetail)
         }
       }
 
-      // La prioridad solo ordena las sugerencias de Reserva y la wishlist: no pinta nada en un carril
+      // La prioridad solo ordena las sugerencias de Reserva y la wishlist: no pinta nada en Carriles
       if (place?.startsWith("lane:") != true) {
         Collapsible("Prioridad", priority ?: "Sin prioridad") {
-          Text("Ordena las sugerencias cuando se libera un carril (Alta primero).", color = Palette.textMuted, fontSize = 12.sp)
+          Text("Cuenta al ordenar la Reserva y en las sugerencias (Alta primero).", color = Palette.textMuted, fontSize = 12.sp)
           FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SoftChip(selected = priority == null, onClick = { priority = null }, label = { Text("Sin prioridad") })
             priorities.forEach { p ->
@@ -462,33 +459,7 @@ internal fun Collapsible(title: String, summary: String, startOpen: Boolean = fa
   }
 }
 
-/** Carril recomendado y por qué; al tocarlo se elige. */
-@Composable
-internal fun LaneAdvice(hint: LaneHint, selected: Boolean, onPick: () -> Unit) {
-  val color = Palette.parse(hint.color)
-  Row(
-    Modifier.fillMaxWidth()
-      .clip(RoundedCornerShape(12.dp))
-      .background(color.copy(alpha = if (selected) 0.28f else 0.14f))
-      .clickable(onClick = onPick)
-      .padding(horizontal = 14.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-    Column(Modifier.weight(1f)) {
-      Text(
-        "Recomendado: carril ${hint.code.removePrefix("C")} · ${fmtHours(hint.hours)}",
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 13.5.sp,
-      )
-      Text(hint.reason, color = Palette.textMuted, fontSize = 12.sp)
-    }
-    Text(if (selected) "Elegido" else "Elegir", color = color, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-  }
-}
-
-/** Selector de un solo sitio (carril, lista o wishlist) en un desplegable en vez de una pared de chips. */
+/** Selector de un solo sitio (Carriles, lista o wishlist) en un desplegable en vez de una pared de chips. */
 @Composable
 internal fun PlacePicker(place: String?, options: List<Triple<String?, String, Color>>, onPick: (String?) -> Unit) {
   var open by remember { mutableStateOf(false) }

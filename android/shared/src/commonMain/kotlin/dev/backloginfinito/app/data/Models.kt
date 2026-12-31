@@ -14,7 +14,7 @@ data class Subgenre(
   val games: Int? = null,
 )
 
-/** Tarjeta corta de un juego: listas, cuadrículas y colas de carril. */
+/** Tarjeta corta de un juego: listas, cuadrículas y huecos de Carriles. */
 @Serializable
 data class GameCard(
   val id: Int,
@@ -35,7 +35,7 @@ data class GameCard(
   @SerialName("my_rating") val myRating: Int? = null,
   val platform: String? = null,
   val kind: String? = null,
-  // Solo en colas de carril
+  // Solo en los huecos de Carriles
   @SerialName("background_url") val backgroundUrl: String? = null,
   @SerialName("item_id") val itemId: Int? = null,
   val position: Int? = null,
@@ -50,38 +50,38 @@ data class GameCard(
   val notes: String? = null,
   val clashes: List<Clash> = emptyList(),
   val active: Boolean = false,
-  // Solo en sugerencias: de dónde sale y por qué se propone
+  // Solo en la Reserva y las sugerencias: de dónde sale, por qué se propone y qué se lo impide
   val source: String? = null,
   val why: List<String> = emptyList(),
-  val headline: String? = null,
+  val factors: List<Factor> = emptyList(),
+  /** Puesto en «Los siguientes». */
+  val pinned: Int? = null,
+  /** Su sitio en la lista Reserva. */
+  val order: Int = 0,
+  /** repeated | snoozed | unreleased. */
+  val block: String? = null,
+  @SerialName("block_text") val blockText: String? = null,
+  /** Lo que cuenta el criterio de la lista («4 h, unos 2 días a tu ritmo»). */
+  val text: String? = null,
 )
 
-@Serializable
-data class FirstToEmpty(
-  val code: String,
-  @SerialName("empties_on") val emptiesOn: String? = null,
-  @SerialName("current_game") val currentGame: String? = null,
-  @SerialName("current_end") val currentEnd: String? = null,
-)
+/** Un factor de «Ver por qué»: verdict es favor, contra o neutro. */
+@Serializable data class Factor(val key: String, val label: String, val verdict: String, val text: String)
 
 @Serializable
 data class NextToFinish(
   val code: String,
   val game: String,
   val end: String? = null,
-  @SerialName("next_game") val nextGame: String? = null,
   @SerialName("next_up") val nextUp: NextUp? = null,
 )
 
 @Serializable
 data class NextUp(
-  val code: String,
   val game: String,
   @SerialName("game_id") val gameId: Int? = null,
   val subgenre: String? = null,
   val hours: Double? = null,
-  val start: String? = null,
-  val end: String? = null,
   val why: String? = null,
 )
 
@@ -96,7 +96,12 @@ data class LaneOut(
   @SerialName("waiting_until") val waitingUntil: String? = null,
   val current: GameCard? = null,
   val items: List<GameCard> = emptyList(),
+  /** Previsión de lo que iría entrando de la Reserva. */
+  val upcoming: List<Upcoming> = emptyList(),
 )
+
+@Serializable
+data class Upcoming(val id: Int, val name: String, val subgenre: String? = null, val start: String? = null, val end: String? = null)
 
 @Serializable
 data class LanesOut(
@@ -105,13 +110,14 @@ data class LanesOut(
   val parallel: Int = 0,
   val pending: Int,
   val done: Int,
+  /** Huecos sin juego. */
+  val free: Int = 0,
+  /** Juegos en la Reserva. */
+  val reserve: Int = 0,
   @SerialName("remaining_hours") val remainingHours: Double,
   @SerialName("end_with_full_lanes") val endWithFullLanes: String? = null,
   @SerialName("end_of_last_lane") val endOfLastLane: String? = null,
-  @SerialName("first_to_empty") val firstToEmpty: FirstToEmpty? = null,
   @SerialName("next_to_finish") val nextToFinish: NextToFinish? = null,
-  /** Al terminar un juego: cuál ocupa su hueco. */
-  val entered: NextUp? = null,
   val lanes: List<LaneOut> = emptyList(),
 )
 
@@ -297,14 +303,24 @@ data class DiscoverSection(
 
 @Serializable data class DiscoverOut(val igdb: Boolean = false, val sections: List<DiscoverSection> = emptyList())
 
+/** La Reserva: «Los siguientes», en tu orden, y el resto por lo que mejor encaja. */
+@Serializable data class ReserveOut(val next: List<GameCard> = emptyList(), val rest: List<GameCard> = emptyList())
+
 @Serializable
 data class SuggestionsOut(
-  val lane: String,
-  val results: List<GameCard>,
-  val current: GameCard? = null,
-  val playing: Boolean = false,
-  val busy: List<String> = emptyList(),
+  val free: Int = 0,
+  val playing: List<String> = emptyList(),
+  @SerialName("frees_on") val freesOn: String? = null,
+  val best: GameCard? = null,
+  val criteria: List<CriterionOut> = emptyList(),
+  val filters: List<CriterionFilter> = emptyList(),
 )
+
+@Serializable data class CriterionOut(val key: String, val title: String, val text: String, val game: GameCard)
+
+@Serializable data class CriterionFilter(val key: String, val label: String, val title: String)
+
+@Serializable data class SuggestionList(val count: Int = 0, val results: List<GameCard> = emptyList())
 
 @Serializable data class GameListOut(val id: Int, val name: String, val role: String? = null, val games: Int = 0)
 
@@ -346,12 +362,13 @@ data class AddGameBody(
   @SerialName("subgenre_id") val subgenreId: Int? = null,
 )
 
-/** Lo que propone el servidor al añadir un juego: subgénero según IGDB y carril que mejor le viene. */
-@Serializable data class AddHints(val subgenre: SubgenreHint? = null, val lane: LaneHint? = null)
+/** Lo que propone el servidor al añadir un juego: subgénero según IGDB y si cabe en un hueco de Carriles. */
+@Serializable data class AddHints(val subgenre: SubgenreHint? = null, val slot: SlotHint? = null)
 
 @Serializable data class SubgenreHint(val id: Int? = null, val label: String, val source: String = "igdb")
 
-@Serializable data class LaneHint(val code: String, val color: String? = null, val hours: Double = 0.0, val reason: String)
+/** [code] es el hueco libre (null = todos ocupados); [warning], si repetiría subgénero con otro. */
+@Serializable data class SlotHint(val code: String? = null, val free: Int = 0, val warning: String? = null)
 
 @Serializable
 data class FinishBody(
@@ -362,7 +379,7 @@ data class FinishBody(
   @SerialName("finished_on") val finishedOn: String? = null,
 )
 
-@Serializable data class ReorderBody(@SerialName("item_ids") val itemIds: List<Int>)
+@Serializable data class NextBody(@SerialName("game_ids") val gameIds: List<Int>)
 
 @Serializable
 data class SettingsBody(
@@ -456,7 +473,8 @@ data class StatsOut(
 
 @Serializable data class DurationGap(val key: String, val label: String, val games: Int = 0)
 
-@Serializable data class AddToLaneBody(@SerialName("game_id") val gameId: Int, val now: Boolean = false)
+/** [replace]: con los huecos llenos, el juego que vuelve a la Reserva. */
+@Serializable data class EnterBody(@SerialName("game_id") val gameId: Int, val active: Boolean = false, val replace: Int? = null)
 
 @Serializable
 data class StoreGame(val id: Int, val store: String, val name: String, val url: String? = null)
@@ -598,8 +616,6 @@ data class TodayRow(
   @SerialName("tracker_id") val trackerId: Int? = null,
   @SerialName("cover_url") val coverUrl: String? = null,
   val badge: String? = null,
-  /** Color del carril, si es un juego del backlog. */
-  val color: String? = null,
   val goal: String,
   val detail: String? = null,
   val done: Boolean = false,
