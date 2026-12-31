@@ -156,7 +156,7 @@ private val genreNames =
 private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDetail) -> Unit) {
   val app = LocalApp.current
   val uriHandler = LocalUriHandler.current
-  val laneColor = Palette.parse(game.lane?.color, Palette.good)
+  val laneColor = game.subgenre?.let { chipColor(it.label) } ?: Palette.good
   var viewer by remember { mutableStateOf<Int?>(null) }
   var hoursDialog by remember { mutableStateOf(false) }
   var estimateDialog by remember { mutableStateOf(false) }
@@ -281,7 +281,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
         )
         Box {
           Text(
-            listOfNotNull(game.lane?.let { "Carril ${it.code.removePrefix("C")}" }, game.subgenre?.label ?: "Elegir subgénero").joinToString(" · "),
+            game.subgenre?.label ?: "Elegir subgénero",
             color = laneColor,
             fontWeight = FontWeight.Medium,
             fontSize = 14.sp,
@@ -371,11 +371,11 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
         }
         if (lane != null && !lane.done) {
           Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Palette.parse(lane.color).copy(alpha = 0.16f)).padding(start = 16.dp, end = 4.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(laneColor.copy(alpha = 0.16f)).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text("En el carril ${lane.code.removePrefix("C")}", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = { backToReserva(app, lane.itemId, game.name) }) { Text("Pasar a la Reserva", color = Palette.parse(lane.color)) }
+            Text("En un hueco de Carriles", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { backToReserva(app, lane.itemId, game.name) }) { Text("Pasar a la Reserva", color = laneColor) }
           }
         }
         val copy = game.copies.firstOrNull { it.kind == "principal" } ?: game.copies.firstOrNull()
@@ -600,7 +600,8 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
         app.run {
           app.api.finish(lane.itemId, status, rating, review, hours, finishedOn)
           onChange(app.api.game(game.id))
-          app.toast(if (status == "abandonado") "Hecho: entra el siguiente de la cola" else "¡Terminado! Entra el siguiente de la cola")
+          app.changed()
+          app.toast(if (status == "abandonado") "Hecho. Queda un hueco libre en Carriles" else "¡Terminado! Queda un hueco libre en Carriles")
         }
       } else {
         patch(

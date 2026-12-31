@@ -1,8 +1,8 @@
 # Backlog Infinito
 
 Gestor personal de la colección de juegos: pendientes, wishlist, listas, subgéneros,
-duraciones de HowLongToBeat y, sobre todo, **carriles**: los huecos de "jugando" con
-su cola y la fecha en que acabará cada juego.
+duraciones de HowLongToBeat y, sobre todo, **carriles**: los 6 huecos de "jugando", que
+se rellenan desde una sola Reserva, y la fecha en que acabará cada juego.
 
 Son dos piezas:
 
@@ -69,7 +69,8 @@ docker compose exec backlog-infinito python -m app.cli rellenar
 
 - `importar` lee `*GameCollection*.csv`, `*Wishlist*.csv` y `*Lists*.csv`, y del Excel
   las hojas Carriles, Reserva + Wishlist y las horas al día de Resumen. Se puede repetir:
-  actualiza en lugar de duplicar, y las colas de los carriles se rehacen desde el Excel.
+  actualiza en lugar de duplicar. El primer juego de cada carril va a su hueco y el resto de
+  las colas, a la Reserva en el orden en que tocaban.
 - `rellenar` trae de IGDB portada, fondo, capturas, vídeos, géneros, temas, estudio y
   juegos parecidos; de HowLongToBeat las tres duraciones (si HLTB falla usa las de IGDB);
   y de SteamGridDB portada vertical y fondo. La primera vez tarda unos minutos.
@@ -79,10 +80,10 @@ y `POST /api/import/carriles`.
 
 ## Cómo se calculan las fechas
 
-Igual que en el Excel: cada carril avanza a *horas al día ÷ número de carriles*.
+Las horas del día se reparten entre los juegos que llevas a la vez (Ajustes); los demás
+huecos esperan turno y, al quedar uno libre, entra el que mejor encaja de la Reserva.
 Cada juego dura sus horas restantes (tu estimación, o HLTB historia si no hay, menos
-lo jugado) a esa velocidad. Con tus datos del 12 de diciembre salen las mismas fechas
-que en la hoja Resumen.
+lo jugado) a esa velocidad.
 
 ## API
 
@@ -90,10 +91,13 @@ Con el servidor arrancado, la documentación interactiva está en `/docs`. Lo pr
 
 | Ruta | Para qué |
 | --- | --- |
-| `GET /api/lanes` | Carriles, cola, fechas de fin, previsión del backlog |
-| `POST /api/lanes/items/{id}/done` | Marca terminado: entra el siguiente de la cola |
-| `PUT /api/lanes/{code}/order` | Reordena una cola |
-| `GET /api/lanes/{code}/suggestions` | Reserva y Wishlist que no repiten subgénero |
+| `GET /api/lanes` | Los 6 huecos, fechas de fin, previsión del backlog |
+| `POST /api/lanes/items/{id}/done` | Marca terminado: el hueco queda libre |
+| `POST /api/lanes/enter` | Mete un juego en un hueco (o lo cambia por otro) |
+| `GET /api/lanes/reserve` | «Los siguientes» y el resto de la Reserva, por lo que mejor encaja |
+| `PUT /api/lanes/next` | Fija y ordena «Los siguientes» |
+| `GET /api/lanes/suggestions` | El que mejor encaja y uno por criterio |
+| `GET /api/lanes/suggestions/list?criteria=short,genre` | Los que cumplen esos criterios |
 | `GET /api/games` | Colección agrupada (`group`) y ordenada (`sort=hltb`…) |
 | `GET /api/games/{id}` | Ficha completa |
 | `POST /api/games` | Añadir a colección, wishlist, reserva o carril |

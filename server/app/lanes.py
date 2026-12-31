@@ -1,16 +1,15 @@
-"""Cálculo de los carriles: qué se juega ahora, colas y fechas de fin.
+"""Cálculo de los carriles: qué se juega ahora, qué espera en los huecos, qué entra de la Reserva y fechas de fin.
 
-Regla: juegas a la vez N juegos (ajuste «juegos a la vez», 2 por defecto) y las
-horas del día se reparten entre los que estén en marcha. Si hay marcados «Jugando
-ahora», solo esos están en marcha hoy; si no, los carriles en orden. Cuando acabas uno, el hueco pasa al carril
-que mejor encaja (advisor.py: cambiar de género, lo que le queda a cada carril, lo que lleva esperando, tu
-prioridad…), sin repetir el subgénero de lo que está en marcha. Los demás carriles hacen cola. Con N = número de
-carriles sale la regla del Excel: cada carril avanza a horas_al_día / carriles.
+Hay 6 huecos con un juego cada uno. De ellos juegas a la vez N (ajuste «juegos a la vez», 2 por defecto) y las
+horas del día se reparten entre los que estén en marcha: los marcados «Jugando ahora» o, si no hay, los primeros.
+Cuando acabas uno sigues con otro de los huecos (sin repetir el subgénero de lo que está en marcha) y el hueco
+libre se rellena con el primero de la Reserva: antes «Los siguientes», que ordenas tú, y luego el que mejor encaja
+(advisor.py). Eso último solo es la previsión: de verdad, el que entra lo eliges tú.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import Optional
@@ -20,7 +19,10 @@ from sqlmodel import Session, select
 from . import advisor
 from .catalog import estimate_hours, remaining_hours
 from .deals import deal_out
-from .models import Entry, Game, Goal, Lane, LaneItem, Subgenre
+from .models import Entry, Game, Goal, Lane, LaneItem, Subgenre, Status
+
+# Duración supuesta de los juegos sin horas todavía, solo para el reparto de los días
+UNKNOWN_HOURS = 30.0
 
 MONTHS = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
 
@@ -36,14 +38,22 @@ class ScheduledItem:
     position: Optional[int] = None  # 1 = jugando ahora
     start: Optional[date] = None
     end: Optional[date] = None
-    why: list[str] = field(default_factory=list)  # por qué le toca a este y no a otro carril
     turn: Optional[int] = None  # orden en que el cálculo lo ha puesto a jugar
+    # Solo los de la Reserva
+    pinned: Optional[int] = None  # puesto en «Los siguientes»
+    queued: Optional[int] = None  # venía de la cola de un carril
+    order: int = 0  # su sitio en la lista Reserva
+    fit: Optional[advisor.Score] = None  # cómo encaja en el hueco que queda libre antes
+    owned: bool = True  # False = de la wishlist
+    block: Optional[str] = None  # por qué no puede entrar todavía: «repeated» | «unreleased» | «snoozed»
+    block_text: Optional[str] = None
 
 
 @dataclass
 class ScheduledLane:
     lane: Lane
     items: list[ScheduledItem] = field(default_factory=list)
+    upcoming: list[ScheduledItem] = field(default_factory=list)  # los de la Reserva que irían entrando en este hueco
 
     @property
     def pending(self) -> list[ScheduledItem]:
@@ -71,6 +81,8 @@ class Schedule:
     parallel: int = 0  # juegos a la vez; 0 = todos los carriles
     active_ids: set[int] = field(default_factory=set)  # marcados «Jugando ahora»
     profile: advisor.Profile = field(default_factory=advisor.Profile)
+    pool: list[ScheduledItem] = field(default_factory=list)  # la Reserva, en el orden en que entraría
+    context: Optional[advisor.Context] = None  # con qué se ha puntuado la Reserva
 
     @property
     def slots(self) -> int:
@@ -91,12 +103,30 @@ class Schedule:
 
     @property
     def remaining_hours(self) -> float:
-        return sum(l.remaining_hours for l in self.lanes)
+        return sum(l.remaining_hours for l in self.lanes) + sum(si.remaining_hours or 0 for si in self.pool)
 
     @property
     def last_lane_end(self) -> Optional[date]:
-        ends = [l.empties_on for l in self.lanes if l.empties_on]
+        ends = [si.end for l in self.lanes for si in l.pending + l.upcoming if si.end]
         return max(ends) if ends else None
+
+    @property
+    def free(self) -> list[ScheduledLane]:
+        """Los huecos sin juego."""
+        return [l for l in self.lanes if not l.pending]
+
+    @property
+    def next_to_finish(self) -> Optional[ScheduledLane]:
+        """El hueco con el juego en marcha que antes se acaba."""
+        current = [l for l in self.lanes if l.current and l.current.end]
+        playing = [l for l in current if l.current.start and l.current.start <= self.today] or current
+        return min(playing, key=lambda l: l.current.end) if playing else None
+
+    @property
+    def next_in(self) -> Optional[ScheduledItem]:
+        """El de la Reserva que entraría ahora mismo en un hueco."""
+        ready = [si for si in self.pool if si.block in (None, "repeated")]
+        return next((si for si in ready if si.block is None), None) or next(iter(ready), None)
 
     @property
     def first_to_empty(self) -> Optional[ScheduledLane]:
@@ -105,7 +135,7 @@ class Schedule:
 
     @property
     def full_lanes_end(self) -> Optional[date]:
-        """Fin si los carriles que se vacían se rellenan: reparto ideal de las horas."""
+        """Fin de todo (huecos y Reserva) con las horas del día bien repartidas."""
         if not self.lanes or self.hours_per_day <= 0:
             return None
         days = self.remaining_hours / self.hours_per_day
@@ -148,7 +178,6 @@ def build_schedule(
     today: Optional[date] = None,
     parallel: int = 0,
     active_ids: Optional[list[int]] = None,
-    fill_today: bool = False,
 ) -> Schedule:
     today = today or date.today()
     lanes = session.exec(select(Lane).order_by(Lane.position, Lane.code)).all()
@@ -163,46 +192,110 @@ def build_schedule(
         for item in items:
             game = session.get(Game, item.game_id)
             entry = session.exec(select(Entry).where(Entry.game_id == item.game_id)).first()
-            sub = session.get(Subgenre, entry.subgenre_id) if entry and entry.subgenre_id else None
-            si = ScheduledItem(
-                item=item,
-                game=game,
-                entry=entry,
-                subgenre=sub,
-                total_hours=estimate_hours(game, entry),
-                remaining_hours=remaining_hours(game, entry),
-            )
+            si = _scheduled(session, item, game, entry)
             if not item.done:
                 pos += 1
                 si.position = pos
             sl.items.append(si)
         schedule.lanes.append(sl)
 
-    _simulate(schedule, schedule.active_ids, fill_today=fill_today)
+    # Primero sin la Reserva, para saber qué hueco queda libre antes; con eso se ordena y se rellenan los demás
+    _simulate(schedule, schedule.active_ids)
+    _rank_pool(session, schedule)
+    _simulate(schedule, schedule.active_ids)
     return schedule
 
 
-def _simulate(schedule: Schedule, active_ids: set[int], advised: bool = True, fill_today: bool = False) -> None:
-    """Pone fechas de inicio y fin jugando `slots` juegos a la vez (días sin redondear, como en el Excel).
+def _scheduled(session: Session, item, game: Game, entry: Optional[Entry]) -> ScheduledItem:
+    return ScheduledItem(
+        item=item,
+        game=game,
+        entry=entry,
+        subgenre=session.get(Subgenre, entry.subgenre_id) if entry and entry.subgenre_id else None,
+        total_hours=estimate_hours(game, entry),
+        remaining_hours=remaining_hours(game, entry),
+    )
 
-    `advised`: al acabar un juego, el hueco es para el carril que mejor encaja; si no, para el que más espera.
-    `fill_today`: hoy también se llenan los huecos libres, aunque haya juegos marcados.
-    """
+
+def _family(si: Optional[ScheduledItem]) -> Optional[str]:
+    return si.subgenre.family if si and si.subgenre else None
+
+
+def _rank_pool(session: Session, schedule: Schedule) -> None:
+    """Pone la Reserva en orden: «Los siguientes», los que pueden entrar ya (por puntos) y los que tienen que esperar."""
+    from .pool import families_touched, reserve_items, snoozed
+
+    # Con un hueco vacío, entra ahí; si no, en el del juego que antes se acaba
+    leaving = None if schedule.free else schedule.next_to_finish
+    finished = last_finished(schedule)
+    schedule.context = ctx = advisor.Context(
+        today=schedule.today,
+        hours_per_day=schedule.speed,
+        last=_as_last(leaving.current) if leaving else (finished[0] if finished else None),
+        busy={_family(l.current): l.current.game.name for l in schedule.lanes if l is not leaving and _family(l.current)},
+        profile=schedule.profile,
+        touched=families_touched(session, schedule.today),
+    )
+    away = snoozed(session, schedule.today)
+    in_lanes = {si.game.id for l in schedule.lanes for si in l.pending}
+    pool = []
+    for li in reserve_items(session):
+        game = session.get(Game, li.game_id)
+        entry = session.exec(select(Entry).where(Entry.game_id == li.game_id)).first()
+        if game is None or entry is None or game.id in in_lanes:
+            continue
+        if entry.status in (Status.terminado, Status.completado, Status.abandonado):
+            continue
+        si = _scheduled(session, SimpleNamespace(id=None, done=False, done_at=None, position=None, notes=li.notes), game, entry)
+        si.pinned, si.queued, si.order = li.pinned, li.queued, li.position
+        assess(si, ctx, away, owned=True)
+        pool.append(si)
+        in_lanes.add(game.id)
+    waits = {None: 0, "repeated": 1, "snoozed": 2, "unreleased": 3}
+    pool.sort(key=lambda si: (si.pinned is None, si.pinned or 0, waits[si.block], -round(si.fit.points, 3), si.game.id))
+    schedule.pool = pool
+
+
+def assess(si: ScheduledItem, ctx: advisor.Context, away: dict[int, date], owned: bool) -> None:
+    """Puntúa un juego que podría entrar en un hueco y dice si algo se lo impide."""
+    family = _family(si)
+    si.owned = owned
+    si.fit = advisor.score_candidate(si.game, si.entry, family, si.remaining_hours, deal_out(si.game), owned, ctx)
+    if si.queued:
+        si.fit.add(max(24 - si.queued / 2, 12), "ya lo tenías en cola en los carriles", "wish", shown=0.3)
+    released = si.game.release_date
+    if released and released > ctx.today:
+        si.block, si.block_text = "unreleased", "Aún no ha salido"
+    elif si.game.id in away and si.pinned is None:
+        until = away[si.game.id]
+        si.block, si.block_text = "snoozed", f"No se propone hasta el {until.day} de {MONTHS[until.month - 1]}"
+    elif family in ctx.busy:
+        si.block, si.block_text = "repeated", f"Espera: ya tienes {ctx.busy[family]}, también {family}"
+
+
+def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
+    """Pone fechas de inicio y fin jugando `slots` juegos a la vez (días sin redondear, como en el Excel)."""
+    for sl in schedule.lanes:
+        sl.upcoming = []
+        for si in sl.pending:
+            si.start = si.end = si.turn = None
+    for si in schedule.pool:
+        si.start = si.end = si.turn = None
     hpd = schedule.hours_per_day
     if hpd <= 0:
         return
     today = schedule.today
     slots = schedule.slots
-    queues = {i: list(sl.pending) for i, sl in enumerate(schedule.lanes)}
-    queues = {i: q for i, q in queues.items() if q}
-    # Cuándo terminó el carril su último juego (días respecto a hoy; nunca = muy atrás), para turnarse.
+    queues = {i: list(sl.pending) for i, sl in enumerate(schedule.lanes) if sl.pending}
+    pool = list(schedule.pool)
+    # Desde cuándo espera el hueco (días respecto a hoy; nunca ha tenido turno = muy atrás), para turnarse.
     last_turn: dict[int, float] = {}
-    for i in queues:
-        dones = [si.item.done_at for si in schedule.lanes[i].items if si.item.done and si.item.done_at]
+    for i, sl in enumerate(schedule.lanes):
+        dones = [si.item.done_at for si in sl.items if si.item.done and si.item.done_at]
         last_turn[i] = float((max(dones) - today).days) if dones else -1e9
     finished_before = last_finished(schedule)
     turns_given = 0
-    running: dict[int, float] = {}  # carril -> horas que le quedan al juego en curso
+    running: dict[int, float] = {}  # hueco -> horas que le quedan al juego en curso
     now = 0.0
 
     def day(t: float) -> date:
@@ -210,45 +303,34 @@ def _simulate(schedule: Schedule, active_ids: set[int], advised: bool = True, fi
 
     def start(i: int) -> None:
         nonlocal turns_given
-        # Arranca el siguiente juego del carril; los de duración desconocida no ocupan tiempo.
-        while queues.get(i):
-            si = queues[i][0]
-            si.start = day(now)
-            turns_given += 1
-            si.turn = turns_given
-            if si.remaining_hours is None:
-                queues[i].pop(0)
-                continue
-            running[i] = si.remaining_hours
-            return
-        queues.pop(i, None)
+        si = queues[i][0]
+        si.start = day(now)
+        turns_given += 1
+        si.turn = turns_given
+        running[i] = UNKNOWN_HOURS if si.remaining_hours is None else si.remaining_hours
 
-    def family(i: int) -> Optional[str]:
-        sub = queues[i][0].subgenre if queues.get(i) else None
-        return sub.family if sub else None
+    def refill(i: int) -> None:
+        """El hueco se ha quedado sin juego: entra el siguiente de la Reserva que no repita subgénero."""
+        queues.pop(i, None)
+        if not pool:
+            return
+        busy = {_family(q[0]) for q in queues.values()} - {None}
+        si = next((c for c in pool if _family(c) not in busy), pool[0])
+        pool.remove(si)
+        queues[i] = [si]
+        schedule.lanes[i].upcoming.append(si)
 
     def choose(waiting: list[int]) -> int:
-        if not advised or schedule.parallel <= 0 or not finished_before:
+        if schedule.parallel <= 0 or not finished_before:
             return min(waiting, key=lambda i: (last_turn[i], i))
-        turns = {
-            i: advisor.Turn(
-                code=schedule.lanes[i].lane.code,
-                family=family(i),
-                game=queues[i][0].game,
-                entry=queues[i][0].entry,
-                remaining=queues[i][0].remaining_hours,
-                games=len(queues[i]),
-                load=sum(si.remaining_hours or 0 for si in queues[i]),
-                waited=now - last_turn[i] if last_turn[i] > -1e8 else None,
-            )
-            for i in waiting
-        }
-        playing = [_as_last(queues[i][0]) for i in running]
-        others = list(turns.values())
-        scores = {i: advisor.score_turn(t, others, finished_before, playing, schedule.profile) for i, t in turns.items()}
-        best = max(waiting, key=lambda i: (round(scores[i].points, 3), -i))
-        queues[best][0].why = scores[best].reasons()
-        return best
+
+        def points(i: int) -> float:
+            si = queues[i][0]
+            waited = now - last_turn[i] if last_turn[i] > -1e8 else None
+            turn = advisor.Turn(_family(si), si.game, si.entry, si.remaining_hours, waited)
+            return round(advisor.score_turn(turn, finished_before, schedule.profile).points, 3)
+
+        return max(waiting, key=lambda i: (points(i), -i))
 
     def fill() -> None:
         while len(running) < slots:
@@ -256,22 +338,27 @@ def _simulate(schedule: Schedule, active_ids: set[int], advised: bool = True, fi
             if not waiting:
                 return
             if schedule.parallel > 0:
-                # No empieza un juego del mismo subgénero que otro en marcha: entra antes otro carril.
-                # Si todos chocan, el hueco espera (sus horas van a los que están en marcha).
-                busy = {family(i) for i in running} - {None}
-                free = [i for i in waiting if family(i) not in busy]
+                # No empieza un juego del mismo subgénero que otro en marcha: entra antes otro.
+                # Si todos chocan, espera (sus horas van a los que están en marcha).
+                busy = {_family(queues[i][0]) for i in running} - {None}
+                free = [i for i in waiting if _family(queues[i][0]) not in busy]
                 if not free and running:
                     return
                 waiting = free or waiting
             start(choose(waiting))
 
-    # Primero los carriles cuyo juego en curso está marcado «Jugando ahora».
+    # Primero los marcados «Jugando ahora».
     for i, q in list(queues.items()):
         if q[0].game.id in active_ids:
             start(i)
-    # Si has marcado alguno, hoy juegas solo esos (todas las horas para ellos);
-    # los huecos libres se llenan cuando acabe uno. Sin marcados, se llenan ya.
-    if not running or fill_today:
+    # Si has marcado alguno, hoy juegas solo esos (todas las horas para ellos); si no, se empieza ya.
+    if not running:
+        fill()
+    # Los huecos que están vacíos se rellenan después, para no adelantar a lo que ya tienes dentro
+    for i in range(len(schedule.lanes)):
+        if i not in queues:
+            refill(i)
+    if not running:
         fill()
 
     while running:
@@ -288,143 +375,12 @@ def _simulate(schedule: Schedule, active_ids: set[int], advised: bool = True, fi
         for i in finished:
             del running[i]
             si = queues[i].pop(0)
-            si.end = day(now)
+            si.end = None if si.remaining_hours is None else day(now)
             last_turn[i] = now
             finished_before.insert(0, _as_last(si))
             if not queues[i]:
-                queues.pop(i)
+                refill(i)
         fill()
-
-
-@dataclass
-class Suggestion:
-    game: Game
-    entry: Entry
-    family: Optional[str]
-    score: advisor.Score
-
-
-def playing_now(schedule: Schedule) -> list[tuple[str, ScheduledItem]]:
-    """Los juegos en marcha hoy, con su carril."""
-    return [
-        (sl.lane.code, sl.current)
-        for sl in schedule.lanes
-        if sl.current and sl.current.start and sl.current.start <= schedule.today
-    ]
-
-
-def suggestions_for_lane(
-    session: Session, schedule: Schedule, lane_code: str, candidates: list[tuple[Game, Entry, bool]], limit: int = 10
-) -> list[Suggestion]:
-    """Juegos de la Reserva y la wishlist para un carril, del que mejor encaja al que peor y con sus motivos.
-
-    candidates: (juego, ficha, si ya lo tienes). No salen los que repiten subgénero con lo que juegas ahora en otro
-    carril ni los que aún no se han publicado.
-    """
-    playing = playing_now(schedule)
-    busy = {si.subgenre.family for code, si in playing if code != lane_code and si.subgenre}
-    here = next((si for code, si in playing if code == lane_code), None)
-    finished = last_finished(schedule)
-    in_lanes = set()
-    queued: dict[str, float] = {}
-    for sl in schedule.lanes:
-        for si in sl.items:
-            in_lanes.add(si.game.id)
-            if not si.item.done and si.subgenre:
-                queued[si.subgenre.family] = queued.get(si.subgenre.family, 0) + (si.remaining_hours or 0)
-    ctx = advisor.Context(
-        today=schedule.today,
-        hours_per_day=schedule.speed if schedule.parallel > 0 else schedule.hours_per_day,
-        last=_as_last(here) if here else (finished[0] if finished else None),
-        queued=queued,
-        profile=schedule.profile,
-    )
-    out = []
-    for game, entry, owned in candidates:
-        if game.id in in_lanes or (game.release_date and game.release_date > schedule.today):
-            continue
-        sub = session.get(Subgenre, entry.subgenre_id) if entry.subgenre_id else None
-        family = sub.family if sub else None
-        if family in busy:
-            continue
-        score = advisor.score_candidate(game, entry, family, remaining_hours(game, entry), deal_out(game), owned, ctx)
-        out.append(Suggestion(game, entry, family, score))
-    # Variedad también en la lista: cada juego del mismo género que otro ya propuesto pierde algo de peso
-    picked: list[Suggestion] = []
-    seen: dict[Optional[str], int] = {}
-    while out and len(picked) < limit:
-        best = max(out, key=lambda c: (round(c.score.points - (7 * seen.get(c.family, 0) if c.family else 0), 3), -c.game.id))
-        out.remove(best)
-        picked.append(best)
-        seen[best.family] = seen.get(best.family, 0) + 1
-    return picked
-
-
-@dataclass
-class LaneFit:
-    """Cómo encajaría un juego nuevo al final de la cola de un carril."""
-
-    lane: Lane
-    hours: float  # lo que queda por jugar en el carril antes de que le toque
-    clash_hours: float = 0.0  # lo que esperaría (o coincidiría) por repetir subgénero con otro carril
-
-    @property
-    def cost(self) -> float:
-        return self.hours + self.clash_hours
-
-
-# Duración supuesta de los juegos sin horas todavía, solo para comparar carriles
-UNKNOWN_HOURS = 30.0
-
-
-def lane_fits(
-    schedule: Schedule, family: Optional[str], hours: Optional[float] = None, game_id: Optional[int] = None
-) -> list[LaneFit]:
-    """Todos los carriles, del que mejor le viene a un juego nuevo al que peor.
-
-    Cuentan las horas pendientes de cada carril y, simulando la cola con el juego puesto al final, lo que tendría
-    que esperar (o lo que coincidiría) por haber otro del mismo subgénero en marcha en otro carril.
-    `game_id`: si el juego ya está en un carril, no se cuenta a sí mismo.
-    """
-    lanes = [replace(sl, items=[si for si in sl.items if si.item.done or si.game.id != game_id]) for sl in schedule.lanes]
-
-    def trial(target: int, fam: Optional[str]) -> tuple[ScheduledItem, Schedule]:
-        new = ScheduledItem(
-            item=SimpleNamespace(id=None, done=False, done_at=None),
-            game=SimpleNamespace(id=None, name=""),
-            entry=None,
-            subgenre=SimpleNamespace(family=fam) if fam else None,
-            total_hours=hours or UNKNOWN_HOURS,
-            remaining_hours=hours or UNKNOWN_HOURS,
-        )
-        copies = [replace(sl, items=[replace(si, start=None, end=None) for si in sl.items]) for sl in lanes]
-        copies[target].items.append(new)
-        sim = replace(schedule, lanes=copies)
-        _simulate(sim, schedule.active_ids, advised=False)
-        return new, sim
-
-    fits = []
-    for i, sl in enumerate(lanes):
-        load = sum(UNKNOWN_HOURS if si.remaining_hours is None else si.remaining_hours for si in sl.pending)
-        fit = LaneFit(lane=sl.lane, hours=load)
-        if family and schedule.hours_per_day > 0:
-            new, sim = trial(i, family)
-            free, _ = trial(i, None)
-            wait = (new.start - free.start).days if new.start and free.start else 0
-            shared = max(
-                (
-                    (min(new.end, si.end) - max(new.start, si.start)).days
-                    for j, other in enumerate(sim.lanes)
-                    if j != i
-                    for si in other.pending
-                    if si.subgenre and si.subgenre.family == family and _overlap(new, si)
-                ),
-                default=0,
-            )
-            # Mientras espera, todas las horas del día van a los otros juegos; si coinciden, solo su parte
-            fit.clash_hours = max(wait, 0) * schedule.hours_per_day + shared * schedule.speed
-        fits.append(fit)
-    return sorted(fits, key=lambda f: (round(f.cost, 1), f.clash_hours, f.lane.position, f.lane.code))
 
 
 def _overlap(a: ScheduledItem, b: ScheduledItem) -> bool:

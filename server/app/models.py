@@ -2,7 +2,7 @@
 
 Un juego (Game) guarda los datos públicos (IGDB, HLTB, SteamGridDB) y lo que el
 usuario sabe de él (Entry). Las copias (Copy) dicen dónde lo tiene y dónde lo
-juega. Los carriles (Lane) son los huecos de "jugando" con su cola (LaneItem).
+juega. Los carriles (Lane) son los huecos de "jugando", con un juego cada uno (LaneItem); se rellenan desde la Reserva.
 """
 from __future__ import annotations
 
@@ -148,6 +148,10 @@ class ListItem(SQLModel, table=True):
     game_id: int = Field(foreign_key="game.id", index=True)
     position: int = 0
     notes: Optional[str] = None
+    # Solo en la Reserva: puesto en «Los siguientes» (1 = el primero). Vacío = lo ordena la app
+    pinned: Optional[int] = None
+    # Venía de la cola de un carril (cuando cada uno tenía la suya): en qué orden te iba a tocar
+    queued: Optional[int] = None
 
 
 class Lane(SQLModel, table=True):

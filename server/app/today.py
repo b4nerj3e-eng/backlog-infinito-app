@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 
 from . import app_settings
 from .catalog import remaining_hours
-from .models import Entry, Game, LaneItem, Status, Tracker, TrackerItem
+from .models import Entry, Game, Status, Subgenre, Tracker, TrackerItem
 
 ACTIVE_KEY = "active_games"
 DONE_KEY = "today_done"
@@ -156,7 +156,7 @@ def _fmt_h(h: float) -> str:
 
 
 def _backlog_rows(session: Session, today: date) -> list[dict]:
-    from .models import Lane, PlaySession
+    from .models import PlaySession
 
     # Objetivo del día: tus horas/día (las de Ajustes, no el ritmo real, que cuenta los días
     # sin jugar) repartidas entre los juegos que llevas ahora. La fecha de fin, la de Carriles.
@@ -181,8 +181,7 @@ def _backlog_rows(session: Session, today: date) -> list[dict]:
     rows = []
     for gid, game, entry in ids:
         left = remaining_hours(game, entry)
-        lane_item = session.exec(select(LaneItem).where(LaneItem.game_id == gid, LaneItem.done == False)).first()  # noqa: E712
-        lane = session.get(Lane, lane_item.lane_id) if lane_item else None
+        sub = session.get(Subgenre, entry.subgenre_id) if entry and entry.subgenre_id else None
         played = sum(
             r.minutes
             for r in session.exec(
@@ -211,8 +210,8 @@ def _backlog_rows(session: Session, today: date) -> list[dict]:
                 "game_id": gid,
                 "tracker_id": None,
                 "cover_url": game.custom_cover_url or game.grid_url or game.cover_url,
-                "badge": lane.code if lane else None,
-                "color": lane.color if lane else None,
+                # La app le pone el color del subgénero
+                "badge": sub.label if sub else None,
                 "goal": f"Juega {_fmt_h(target)}",
                 "detail": " · ".join(parts) or None,
                 "played_today": played >= target - 1e-6,

@@ -24,7 +24,7 @@ Group = Literal["none", "subgenre", "family", "platform", "status", "tag", "year
 
 
 def _matches_view(entry: Entry, view: str, listed: frozenset = frozenset(), queued: frozenset = frozenset(), current: frozenset = frozenset()) -> bool:
-    """Vistas de Colección. Pendientes = cola de los carriles; Jugando = el que toca en cada carril."""
+    """Vistas de Colección. Pendientes = la Reserva; Jugando = lo que tienes en los huecos de Carriles."""
     finished = entry.status in (Status.terminado, Status.completado)
     if view == "all":  # todo lo que tienes (carriles, listas, terminados…), menos la wishlist
         return (entry.in_collection or entry.game_id in listed or entry.game_id in queued) and not (entry.wishlist and not entry.in_collection)
@@ -40,8 +40,16 @@ def _matches_view(entry: Entry, view: str, listed: frozenset = frozenset(), queu
         return entry.status == Status.abandonado
     if view == "paused":
         return entry.status == Status.pausado
-    # pending: en la cola de un carril, sin ser el que toca ahora
+    # pending: en la Reserva, esperando hueco
     return entry.game_id in queued and entry.game_id not in current and not finished
+
+
+def waiting_and_current(session: Session) -> tuple[frozenset, frozenset]:
+    """Los juegos de la Reserva y los que ocupan los huecos de Carriles."""
+    from ..pool import reserve_ids
+
+    current = frozenset(session.exec(select(LaneItem.game_id).where(LaneItem.done == False)).all())  # noqa: E712
+    return frozenset(reserve_ids(session)) | current, current
 
 
 def _plain(text: str) -> str:
@@ -148,12 +156,7 @@ def list_games(
         pairs = []
         hidden = set() if include_dlc else hidden_game_ids(session)
         listed = frozenset(li.game_id for li in session.exec(select(ListItem)).all()) if view == "all" else frozenset()
-        open_items = session.exec(select(LaneItem).where(LaneItem.done == False).order_by(LaneItem.position, LaneItem.id)).all()  # noqa: E712
-        queued = frozenset(li.game_id for li in open_items)
-        firsts: dict[int, int] = {}
-        for li in open_items:
-            firsts.setdefault(li.lane_id, li.game_id)
-        current = frozenset(firsts.values())
+        queued, current = waiting_and_current(session)
         for entry in session.exec(select(Entry)).all():
             if hide_done and entry.status in (Status.terminado, Status.completado):
                 continue
@@ -287,28 +290,6 @@ def _with_igdb(game: Game, data: dict) -> Game:
     )
 
 
-def _lane_advice(fits: list, family: Optional[str]) -> Optional[dict]:
-    """El carril recomendado y por qué, en una frase."""
-    if not fits:
-        return None
-
-    def number(fit) -> str:
-        return fit.lane.code.removeprefix("C")
-
-    best = fits[0]
-    lighter = [f for f in fits[1:] if round(f.hours, 1) < round(best.hours, 1)]
-    if lighter:
-        f = min(lighter, key=lambda f: f.hours)
-        reason = f"El {number(f)} tiene menos horas, pero ahí coincidiría con otro {family} o tendría que esperarlo."
-    elif best.hours <= 0:
-        reason = "Está vacío."
-    elif len(fits) > 1 and all(round(f.hours, 1) > round(best.hours, 1) for f in fits[1:]):
-        reason = "Es el que menos horas tiene por jugar de todos."
-    else:
-        reason = "Es de los que menos horas tienen por jugar."
-    return {"code": best.lane.code, "color": best.lane.color, "hours": round(best.hours, 1), "reason": reason}
-
-
 @router.get("/add-hints")
 async def add_hints(
     igdb_id: Optional[int] = None,
@@ -316,8 +297,7 @@ async def add_hints(
     subgenre_id: Optional[int] = None,
     session: Session = Depends(get_session),
 ):
-    """Para la hoja de añadir: el subgénero que sale de IGDB y el carril que mejor le viene al juego."""
-    from ..lanes import lane_fits
+    """Para la hoja de añadir: el subgénero que sale de IGDB y si cabe en un hueco de Carriles."""
     from ..subgenre_guess import find_subgenre, guess_for
     from .lanes import _schedule
 
@@ -339,7 +319,7 @@ async def add_hints(
                 data = await get_service().igdb.game(igdb)
                 if data:
                     source = _with_igdb(game or Game(name=data["name"]), data)
-            except Exception:  # sin IGDB se recomienda carril igualmente
+            except Exception:  # sin IGDB se dice igualmente si cabe
                 pass
         found = guess_for(source) if source else None
         family, subgenre = None, None
@@ -348,9 +328,24 @@ async def add_hints(
             row = find_subgenre(session, *found) or Subgenre(family=found[0], variant=found[1])
             subgenre = {"id": row.id, "label": row.label, "source": "igdb"}
 
-    hours = remaining_hours(game, entry) if game else None
-    fits = lane_fits(_schedule(session), family, hours, game.id if game else None)
-    return {"subgenre": subgenre, "lane": _lane_advice(fits, family)}
+    schedule = _schedule(session)
+    same = next(
+        (
+            sl.current.game.name
+            for sl in schedule.lanes
+            if sl.current and sl.current.subgenre and sl.current.subgenre.family == family and sl.current.game.id != (game.id if game else None)
+        ),
+        None,
+    )
+    free = schedule.free
+    return {
+        "subgenre": subgenre,
+        "slot": {
+            "code": free[0].lane.code if free else None,
+            "free": len(free),
+            "warning": f"Ya tienes {same} en los huecos, también {family}." if same else None,
+        },
+    }
 
 
 class AddGame(BaseModel):
@@ -420,13 +415,11 @@ async def add_game(body: AddGame, background: BackgroundTasks, session: Session 
         session.add(new_copy)
     touch(entry)
 
-    # Un solo sitio: el carril, la lista elegida (Reserva por defecto) o la wishlist
+    # Un solo sitio: un hueco de Carriles, la lista elegida (Reserva por defecto) o la wishlist
     from ..place import set_place
 
     if body.destination == "lane":
-        if not session.exec(select(Lane).where(Lane.code == body.lane_code)).first():
-            raise HTTPException(422, "Ese carril no existe.")
-        place = f"lane:{body.lane_code}"
+        place = f"lane:{body.lane_code or ''}"
     elif body.destination == "wishlist":
         place = None if entry.in_collection else "wishlist"
     else:
@@ -436,7 +429,10 @@ async def add_game(body: AddGame, background: BackgroundTasks, session: Session 
         place = f"list:{gl.id}" if gl else reserva_place(session)
     if place:
         session.flush()
-        set_place(session, game, place)
+        try:
+            set_place(session, game, place)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
     session.commit()
     background.add_task(enrich_in_background, [game.id])
     return game_detail(session, game)
@@ -580,7 +576,7 @@ class Place(BaseModel):
 
 @router.put("/games/{game_id}/place")
 def move_game(game_id: int, body: Place, session: Session = Depends(get_session)):
-    """Mueve el juego a un solo sitio: la cola de un carril, una lista o la wishlist (se quita de los demás)."""
+    """Mueve el juego a un solo sitio: un hueco de Carriles, una lista o la wishlist (se quita de los demás)."""
     from ..place import current_place, set_place
 
     game = session.get(Game, game_id)

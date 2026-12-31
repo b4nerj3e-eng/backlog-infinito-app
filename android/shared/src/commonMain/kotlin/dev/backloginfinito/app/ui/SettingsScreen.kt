@@ -248,7 +248,7 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
             label = { Text("Mi ritmo real") },
           )
         }
-        Text("Juegos de los carriles que llevas a la vez:", color = Palette.textMuted, fontSize = 12.5.sp)
+        Text("De los juegos de Carriles, cuántos llevas a la vez:", color = Palette.textMuted, fontSize = 12.5.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           listOf(1 to "1", 2 to "2", 3 to "3", 0 to "Todos").forEach { (n, label) ->
             SoftChip(
@@ -259,7 +259,7 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
           }
         }
         Text(
-          "Empiezan los marcados «Jugando ahora»; el resto de carriles espera su turno y, al terminar uno, entra el juego que mejor encaja.",
+          "Las horas del día se reparten entre los marcados «Jugando ahora». Al terminar uno, su hueco se rellena con un juego de la Reserva que eliges tú.",
           color = Palette.textQuiet,
           fontSize = 12.sp,
         )

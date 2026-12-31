@@ -69,7 +69,7 @@ def _place_label(session: Session, game_id: int, entry: Optional[Entry]) -> str:
     if not place:
         return ""
     if place.startswith("lane:"):
-        return "Carril " + place[5:]
+        return "Carriles"
     if place.startswith("list:"):
         gl = session.get(GameList, int(place[5:]))
         return gl.name if gl else ""

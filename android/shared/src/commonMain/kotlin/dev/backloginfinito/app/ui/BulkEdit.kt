@@ -158,7 +158,9 @@ fun BulkEditSheet(ids: List<Int>, cards: List<GameCard>, onDismiss: () -> Unit, 
           TextButton(onClick = { movePlace = true }) { Text("Moverlos a…") }
         } else {
           val options = buildList {
-            allLanes.value?.lanes?.forEach { l -> add(Triple("lane:${l.code}", "Carril ${l.code.removePrefix("C")}", Palette.parse(l.color))) }
+            // En Carriles solo si caben todos
+            val free = allLanes.value?.lanes.orEmpty().filter { it.current == null }
+            if (free.size >= ids.size) add(Triple("lane:${free.first().code}", "Carriles (huecos libres)", Palette.accent))
             allLists.value?.forEach { l -> add(Triple("list:${l.id}", l.name, chipColor(l.name))) }
             add(Triple("wishlist", "Wishlist", Palette.warning))
             add(Triple(null, "En ningún sitio (terminados)", Palette.textMuted))

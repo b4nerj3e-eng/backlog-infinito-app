@@ -19,10 +19,15 @@ class Prefs {
     get() = store.get("collection_layout").orEmpty().ifBlank { "covers" }.let { if (it == "covers_large") "covers" else it }
     set(value) = store.set("collection_layout", value)
 
-  /** Vista de Carriles: cards, compact, covers o timeline. */
+  /** Vista de Carriles: cards, covers o timeline. */
   var lanesLayout: String
-    get() = store.get("lanes_layout").orEmpty().ifBlank { "cards" }
+    get() = store.get("lanes_layout").orEmpty().ifBlank { "cards" }.let { if (it == "compact") "cards" else it }
     set(value) = store.set("lanes_layout", value)
+
+  /** Orden de la Reserva en Carriles: fit, order, short o name. */
+  var reserveSort: String
+    get() = store.get("reserve_sort").orEmpty().ifBlank { "fit" }
+    set(value) = store.set("reserve_sort", value)
 
   /** Ancho mínimo de las carátulas en pantallas grandes (web), en dp. */
   var coverSize: Float

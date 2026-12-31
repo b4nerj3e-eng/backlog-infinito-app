@@ -1,4 +1,4 @@
-"""Dónde está cada juego: un solo sitio a la vez (cola de un carril, una lista como Reserva o Relleno, o la wishlist)."""
+"""Dónde está cada juego: un solo sitio a la vez (un hueco de Carriles, una lista como Reserva o Relleno, o la wishlist)."""
 from __future__ import annotations
 
 from typing import Optional
@@ -38,13 +38,26 @@ def reserva_place(session: Session) -> str:
     return f"list:{gl.id}"
 
 
+def free_lane(session: Session, wanted: Optional[str] = None) -> Lane:
+    """Un hueco sin juego: el pedido si está vacío o, si no, el primero que lo esté."""
+    lanes = session.exec(select(Lane).order_by(Lane.position, Lane.code)).all()
+    taken = {li.lane_id for li in session.exec(select(LaneItem).where(LaneItem.done == False)).all()}  # noqa: E712
+    free = [lane for lane in lanes if lane.id not in taken]
+    if not free:
+        raise ValueError(f"Los {len(lanes)} huecos están ocupados: saca antes un juego.")
+    return next((lane for lane in free if lane.code == wanted), free[0])
+
+
 def set_place(session: Session, game: Game, place: Optional[str]) -> None:
     """place: lane:C2 | list:3 | wishlist | None (fuera de todo, p. ej. terminado)."""
     from .routers.lanes import _mark_current_playing, _renumber
 
     entry = get_or_create_entry(session, game)
-    if place == current_place(session, game.id, entry):
+    was = current_place(session, game.id, entry)
+    if place == was or (place or "").startswith("lane:") and (was or "").startswith("lane:"):
         return
+    if place and place.startswith("lane:"):
+        free_lane(session)  # si no cabe, que se quede donde está
     # Sacarlo de donde estuviera
     touched_lanes = set()
     for li in session.exec(select(LaneItem).where(LaneItem.game_id == game.id, LaneItem.done == False)).all():  # noqa: E712
@@ -58,9 +71,7 @@ def set_place(session: Session, game: Game, place: Optional[str]) -> None:
     if entry.status == Status.jugando and not (place or "").startswith("lane:"):
         entry.status = Status.pendiente
     if place and place.startswith("lane:"):
-        lane = session.exec(select(Lane).where(Lane.code == place.split(":", 1)[1])).first()
-        if lane is None:
-            raise ValueError("Ese carril no existe.")
+        lane = free_lane(session, place.split(":", 1)[1])
         last = max((i.position for i in session.exec(select(LaneItem).where(LaneItem.lane_id == lane.id)).all()), default=0)
         session.add(LaneItem(lane_id=lane.id, game_id=game.id, position=last + 10))
         touched_lanes.add(lane.id)

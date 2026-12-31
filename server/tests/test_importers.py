@@ -87,7 +87,8 @@ def test_excel_import_and_schedule(session):
     assert (sub.family, sub.variant) == ("JRPG", None)
 
     notes = [i.notes for i in session.exec(select(LaneItem)).all()]
-    assert "C1|1" not in notes and "Rejugar" in notes
+    notes += [i.notes for i in session.exec(select(ListItem)).all()]
+    assert "C1|1" not in notes and "Rejugar" in notes  # la nota pasa con el juego a la Reserva
 
     _, ys = _entry(session, "Ys IX: Monstrum Nox")
     assert ys.priority == "Alta" and ys.estimate_hours == 45
@@ -97,19 +98,24 @@ def test_excel_import_and_schedule(session):
     c1, c2 = schedule.lanes
     assert c1.current.game.name == "Star Wars Outlaws"
     assert c1.current.end == date(2026, 12, 31)  # 19 días
-    assert c1.empties_on == date(2027, 2, 15)  # +46 días
+    assert c1.empties_on == c1.current.end
     assert c2.current.game.name == "Tactics Ogre: Reborn"
-    assert c2.empties_on == date(2026, 12, 12).fromordinal(date(2026, 12, 12).toordinal() + 127)  # 53 + 74,3
+    assert c2.empties_on == date(2027, 2, 3)  # 53 días
+    # Lo que tenían en cola está en la Reserva, y de ahí se irían rellenando los huecos
+    assert {"Tales of Vesperia: Definitive Edition", "Starfield"} <= {si.game.name for si in schedule.pool}
+    assert c1.upcoming[0].start == c1.current.end
+    assert sorted(si.game.id for l in schedule.lanes for si in l.upcoming) == sorted(si.game.id for si in schedule.pool)
     assert schedule.done_count == 1
-    assert schedule.pending_count == 4
-    assert schedule.first_to_empty.lane.code == "C1"
+    assert schedule.pending_count == 2
 
 
 def test_excel_reimport_replaces_queues(session):
     _import_ib(session)
     import_carriles_excel(session, build_excel())
     import_carriles_excel(session, build_excel(hours_per_day=3))
-    assert len(session.exec(select(LaneItem)).all()) == 5
+    assert len(session.exec(select(LaneItem)).all()) == 3  # uno por hueco y el terminado
+    reserve = [i.game_id for i in session.exec(select(ListItem)).all()]
+    assert len(reserve) == len(set(reserve)) == 6
     assert len(session.exec(select(Lane)).all()) == 2
     assert app_settings.hours_per_day(session) == 3
 
@@ -124,7 +130,7 @@ def test_schedule_playing_fewer_games_than_lanes(session):
     assert c1.current.start == today and c1.current.end == date(2026, 12, 22)  # 19 h / 2 = 9,5 días
     assert c2.current.start == date(2026, 12, 22)  # espera su turno
     assert c2.current.end == date(2027, 1, 17)  # 9,5 + 53 / 2 = 36 días
-    assert c1.pending[1].start == date(2027, 1, 17)  # vuelve a C1, que lleva más esperando
+    assert min(si.start for l in s.lanes for si in l.upcoming) == date(2027, 1, 17)  # y entonces, algo de la Reserva
     # El marcado «Jugando ahora» va primero.
     tactics = c2.current.game.id
     s = build_schedule(session, 2, today=today, parallel=1, active_ids=[tactics])
@@ -189,81 +195,30 @@ def _toy_schedule(*queues, parallel=2):
     return Schedule(lanes=lanes, hours_per_day=2, today=date(2026, 12, 23), parallel=parallel)
 
 
-def test_recommended_lane_counts_every_lane():
-    from app.lanes import lane_fits
-
-    # C1 es donde antes acaba el juego en curso (5 h), pero su cola es la más larga; C3 es el que menos tiene en total
-    s = _toy_schedule([("JRPG", 5), ("WRPG", 100)], [("SRPG", 60)], [("Acción", 40)])
-    assert [f.lane.code for f in lane_fits(s, "Puzle", 20)] == ["C3", "C2", "C1"]
-    assert all(si.start is None for sl in s.lanes for si in sl.items)  # no toca los carriles de verdad
-
-
-def test_recommended_lane_avoids_repeating_subgenre():
-    from app.lanes import lane_fits
-
-    # C1 tiene algo menos, pero ahí coincidiría con el JRPG largo de C2: mejor detrás de él
-    s = _toy_schedule([("Acción", 40)], [("JRPG", 60)])
-    assert lane_fits(s, "Puzle", 20)[0].lane.code == "C1"
-    fits = lane_fits(s, "JRPG", 20)
-    assert fits[0].lane.code == "C2" and next(f for f in fits if f.lane.code == "C1").clash_hours > 0
-
-
-def test_recommended_lane_does_not_count_the_game_itself():
-    from app.lanes import lane_fits
-
-    s = _toy_schedule([("Acción", 50)], [("SRPG", 40)])
-    assert lane_fits(s, "Acción", 50, game_id=1)[0].lane.code == "C1"
-    assert lane_fits(s, None)[0].lane.code == "C2"
-
-
-def _finish_first(schedule, lane=0):
-    """Da por jugado el primer juego del carril y vuelve a calcular."""
+def test_next_to_play_changes_genre():
     from app.lanes import _simulate
 
-    item = schedule.lanes[lane].items[0].item
-    item.done, item.done_at = True, schedule.today
-    _simulate(schedule, set())
-    return next(sl.current for sl in schedule.lanes if sl.current and sl.current.start == schedule.today)
+    # Todos esperan lo mismo: no gana C1 por orden, sino el que cambia de género
+    s = _toy_schedule([("SRPG", 30)], [("SRPG", 200)], [("JRPG", 30)], [("SRPG", 20)], parallel=1)
+    _simulate(s, {4})
+    s.lanes[3].items[0].item.done, s.lanes[3].items[0].item.done_at = True, s.today
+    _simulate(s, set())
+    assert s.lanes[2].current.start == s.today
 
 
-def test_next_game_is_chosen_with_reasons_not_by_lane_order():
-    from app.advisor import because
-    from app.lanes import _simulate
-
-    # Todos esperan lo mismo: no gana C1 por orden, sino el que cambia de género y tiene más por delante
-    s = _toy_schedule([("SRPG", 30)], [("SRPG", 200)], [("JRPG", 30), ("JRPG", 90)], [("SRPG", 20), ("SRPG", 50)], parallel=1)
-    active = s.lanes[3].items[0].game.id
-    _simulate(s, {active})
-    nxt = s.lanes[2].current
-    assert nxt.start == s.lanes[3].current.end  # tras el de C4 entra C3
-    assert nxt.why[0] == "cambias de SRPG a JRPG"
-    assert because(nxt.why).startswith("Porque cambias de SRPG a JRPG")
-    # Al acabarlo de verdad, entra el mismo que se anunciaba
-    assert _finish_first(s, 3).game.id == nxt.game.id
-
-
-def test_next_game_explains_the_heaviest_lane_and_priority():
+def test_free_slots_are_filled_after_what_you_already_have():
     from types import SimpleNamespace as NS
 
     from app.lanes import _simulate
 
-    s = _toy_schedule([("JRPG", 30)], [("WRPG", 40), ("WRPG", 60)], [("SRPG", 20)], parallel=1)
-    _simulate(s, {4})
-    assert s.lanes[1].current.why[1] == "de los carriles que esperan, C2 es al que más le queda (2 juegos, 100 h)"
-    s.lanes[0].items[0].entry = NS(priority="Alta", favourite=False, hours_played=0)
-    _simulate(s, {4})
-    assert s.lanes[0].current.start == s.lanes[2].current.end
-    assert "le pusiste prioridad alta" in s.lanes[0].current.why
-
-
-def test_free_slots_go_first_to_the_best_lane():
-    from app.lanes import _simulate
-
-    # Con dos huecos y un solo juego en marcha, al acabar entran dos: el primero es el que mejor encaja
-    s = _toy_schedule([("SRPG", 30)], [("JRPG", 90)], [("SRPG", 20)], parallel=2)
-    _simulate(s, {3})
-    assert s.lanes[1].current.turn < s.lanes[0].current.turn
-    # Con otro en marcha, el hueco se puede llenar hoy mismo
-    s = _toy_schedule([("Puzle", 30)], [("JRPG", 90)], [("SRPG", 20)], parallel=2)
-    _simulate(s, {3}, fill_today=True)
-    assert sum(sl.current.start == s.today for sl in s.lanes) == 2
+    s = _toy_schedule([("SRPG", 30)], [], [("JRPG", 20)], parallel=2)
+    other = _toy_schedule([("Puzle", 10), ("JRPG", 5), ("Acción", None)]).lanes[0].items
+    s.pool = other
+    for si in other:
+        si.item = NS(id=None, done=False, done_at=None)
+    _simulate(s, set())
+    assert [l.current.start for l in s.lanes if l.current] == [s.today, s.today]
+    assert s.lanes[1].upcoming[0].game.name == "Juego 1" and s.lanes[1].upcoming[0].start > s.today
+    # Sin duración conocida ocupa sitio, pero no se inventa la fecha de fin
+    unknown = next(si for l in s.lanes for si in l.upcoming if si.remaining_hours is None)
+    assert unknown.start and unknown.end is None

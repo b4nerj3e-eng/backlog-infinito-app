@@ -227,5 +227,10 @@ def import_carriles_excel(session: Session, data: bytes) -> ExcelReport:
     import_hours_per_day(session, wb, report)
     import_lanes(session, wb, report)
     import_reserve(session, wb, report)
+    session.flush()
+    # En el Excel cada carril tiene su cola; aquí cada hueco lleva un juego y el resto va a la Reserva
+    from ..pool import flatten_queues
+
+    flatten_queues(session)
     session.commit()
     return report

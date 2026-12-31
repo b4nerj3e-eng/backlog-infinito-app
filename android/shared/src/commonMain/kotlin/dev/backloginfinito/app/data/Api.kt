@@ -155,9 +155,6 @@ class Api(baseUrl: String, private val token: String) {
 
   suspend fun undo(itemId: Int): LanesOut = send<LanesOut, JsonObject>("POST", "/api/lanes/items/$itemId/undo", null)
 
-  suspend fun reorder(code: String, itemIds: List<Int>): LanesOut =
-    send("PUT", "/api/lanes/$code/order", ReorderBody(itemIds))
-
   suspend fun setPlace(id: Int, place: String?): GameDetail =
     send("PUT", "/api/games/$id/place", buildJsonObject { put("place", place?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull) })
 
@@ -168,10 +165,26 @@ class Api(baseUrl: String, private val token: String) {
   suspend fun removeFromLane(itemId: Int): LanesOut =
     send<LanesOut, JsonObject>("DELETE", "/api/lanes/items/$itemId", null)
 
-  suspend fun addToLane(code: String, gameId: Int, now: Boolean = false): LanesOut =
-    send("POST", "/api/lanes/$code/items", AddToLaneBody(gameId, now))
+  /** Mete un juego en un hueco libre, o en el de [replace], que vuelve a la Reserva. */
+  suspend fun enterSlot(gameId: Int, active: Boolean = false, replace: Int? = null): LanesOut =
+    send("POST", "/api/lanes/enter", EnterBody(gameId, active, replace))
 
-  suspend fun suggestions(code: String): SuggestionsOut = getJson("/api/lanes/$code/suggestions")
+  suspend fun reserve(): ReserveOut = getJson("/api/lanes/reserve")
+
+  /** «Los siguientes», en este orden. */
+  suspend fun setNext(gameIds: List<Int>): ReserveOut = send("PUT", "/api/lanes/next", NextBody(gameIds))
+
+  /** Lo pone el primero de «Los siguientes». */
+  suspend fun pinNext(gameId: Int): ReserveOut = send<ReserveOut, JsonObject>("POST", "/api/lanes/next/$gameId", null)
+
+  /** «Ahora no»: no se propone durante un mes. */
+  suspend fun snooze(gameId: Int, on: Boolean): ReserveOut =
+    send("PUT", "/api/lanes/snooze/$gameId", buildJsonObject { put("on", on) })
+
+  suspend fun suggestions(): SuggestionsOut = getJson("/api/lanes/suggestions")
+
+  suspend fun suggestionList(criteria: List<String>): SuggestionList =
+    getJson("/api/lanes/suggestions/list") { parameter("criteria", criteria.joinToString(",")) }
 
   // Juegos
 

@@ -94,6 +94,14 @@ def init_db() -> None:
 
         if fill_platforms_from_stores(session):
             session.commit()
+        from .pool import flatten_queues, has_queues
+
+        if has_queues(session):
+            from .backup import daily_snapshot
+
+            daily_snapshot()  # antes de deshacer las colas, por si acaso
+        if flatten_queues(session):
+            session.commit()
 
 
 def _add_missing_columns(engine) -> None:
