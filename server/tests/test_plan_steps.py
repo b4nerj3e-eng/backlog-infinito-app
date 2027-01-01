@@ -155,3 +155,18 @@ def test_step_level_only_plain_levels():
 
     assert lvl("Nivel ~6 → 10") == 10 and lvl("Nivel 28 -> 29") == 29
     assert lvl("Un nivel") is None and lvl("Nivel 6 → 10 y buscar la posada") is None
+
+
+def test_daily_goal_is_one_level_and_the_step_is_where_it_leads(client, wow):
+    tid, ids = wow
+
+    def row():
+        return next(r for r in client.get("/api/today").json()["today"] if r["key"] == f"tracker:{tid}")
+
+    assert row()["goal"] == "Sube 1 nivel a SanaSana Culorana (6 → 7)"
+    assert row()["detail"] == "Paso 12 · Nivel ~6 → 10 · 0 de 3 pasos hechos"
+    assert not row()["done"]
+    # Al subir un nivel, el del día queda hecho y el paso sigue abierto
+    client.patch(f"/api/tracker-items/{ids['SanaSana']}", json={"level": 7})
+    assert row()["done"] and row()["goal"] == "Sube 1 nivel a SanaSana Culorana (6 → 7)"
+    assert row()["detail"].startswith("Paso 12 · ")

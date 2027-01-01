@@ -231,11 +231,15 @@ def _plan_goal(session: Session, tracker: Tracker) -> tuple[Optional[str], Optio
     plan = plan_out(session, tracker)
     if not plan:
         return None, None
-    # Paso a paso (WoW Forever)
+    # Paso a paso (WoW Forever): cada día, un nivel del personaje al que le toca; debajo, el paso al que va
     if plan.get("next_step"):
         step = next(s for s in plan["steps"] if s["id"] == plan["next_step"])
-        who = f"{step['who']}: " if step.get("who") else ""
-        return f"Paso {step['number']} · {who}{step['text']}", f"{plan['steps_done']} de {len(plan['steps'])} pasos hechos"
+        item = next((i for i in _items(session, tracker.id) if i.id == plan["next_item"]), None)
+        who = item.name if item else step.get("who")
+        goal = "Sube 1 nivel" + (f" a {who}" if who else "")
+        if item and item.level:
+            goal += f" ({item.level} → {item.level + 1})"
+        return goal, f"Paso {step['number']} · {step['text']} · {plan['steps_done']} de {len(plan['steps'])} pasos hechos"
     # Fases (FF14): el primer objetivo pendiente de la fase en curso
     for block in plan["blocks"]:
         phase = next((p for p in block["phases"] if p["id"] == block["current"]), None)
