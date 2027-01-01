@@ -60,7 +60,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -329,14 +332,7 @@ private fun PlayingCard(game: GameCard, modifier: Modifier, big: Boolean, onFini
     Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
       Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-          Text(
-            game.subgenre?.label ?: "Sin subgénero",
-            color = color,
-            fontWeight = FontWeight.Medium,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          KindAndPlatform(game)
           Text(
             game.name,
             fontWeight = FontWeight.Bold,
@@ -416,6 +412,22 @@ private fun SuggestButton(color: Color, onClick: () -> Unit) {
   }
 }
 
+/** «JRPG · Nintendo Switch»: el subgénero de su color y dónde lo juegas. */
+@Composable
+private fun KindAndPlatform(game: GameCard) {
+  Text(
+    buildAnnotatedString {
+      withStyle(SpanStyle(color = game.color, fontWeight = FontWeight.Medium)) { append(game.subgenre?.label ?: "Sin subgénero") }
+      game.platform?.let { append(" · $it") }
+    },
+    color = Color(0xFFD8DADF),
+    fontSize = 13.sp,
+    lineHeight = 16.sp,
+    maxLines = 2,
+    overflow = TextOverflow.Ellipsis,
+  )
+}
+
 /** Uno de los juegos para intercalar. */
 @Composable
 private fun SlotTile(game: GameCard, modifier: Modifier, onFinish: (GameCard) -> Unit) {
@@ -435,7 +447,7 @@ private fun SlotTile(game: GameCard, modifier: Modifier, onFinish: (GameCard) ->
     Spacer(Modifier.width(12.dp))
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
       Text(game.name, fontWeight = FontWeight.Medium, fontSize = 15.5.sp, lineHeight = 18.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-      Text(game.subgenre?.label ?: "Sin subgénero", color = color, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      KindAndPlatform(game)
       val started = (game.hoursPlayed ?: 0.0) > 0
       Text(
         when {
@@ -616,7 +628,13 @@ private fun SlotCover(current: GameCard, modifier: Modifier) {
         drawStopIndicator = {},
         modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
       )
-      Text(current.end?.let { "fin ${fmtDate(it)}" } ?: "Sin duración", color = Color(0xFFC9CED8), fontSize = 11.sp, maxLines = 1)
+      Text(
+        listOfNotNull(current.platform, current.end?.let { "fin ${fmtDate(it)}" } ?: "Sin duración").joinToString(" · "),
+        color = Color(0xFFC9CED8),
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        maxLines = 2,
+      )
     }
   }
 }

@@ -47,7 +47,30 @@ private val chipPalette =
     Color(0xFF6FB7FF),
   )
 
-fun chipColor(name: String): Color = chipPalette[abs(name.trim().lowercase().hashCode()) % chipPalette.size]
+/** Los subgéneros habituales llevan un color elegido a mano, para que no se confundan unos con otros. */
+private val familyColors =
+  mapOf(
+    "jrpg" to Color(0xFFF57FB5),
+    "acción / action rpg" to Color(0xFFF59A45),
+    "mundo abierto / aaa" to Color(0xFFEBD957),
+    "wrpg / crpg" to Color(0xFF78CF62),
+    "srpg / táctico" to Color(0xFFB083FF),
+    "dungeon crawler" to Color(0xFF35C7AE),
+    "visual novel / narrativa" to Color(0xFF6C9BFF),
+    "acción / aventura" to Color(0xFF62D2F7),
+    "soulslike" to Color(0xFFF0604F),
+    "estrategia / puzle" to Color(0xFFC2A07A),
+    "puzle" to Color(0xFFC2A07A),
+    "deckbuilder" to Color(0xFFDB66E0),
+    "aventura / supervivencia" to Color(0xFFB8734A),
+    "otros" to Color(0xFFB4BBC8),
+  )
+
+fun chipColor(name: String): Color {
+  val key = name.trim().lowercase()
+  // «Familia · variante» va con el color de su familia
+  return familyColors[key.substringBefore(" · ")] ?: chipPalette[abs(key.hashCode()) % chipPalette.size]
+}
 
 /** Etiqueta en forma de píldora (plataforma, tienda, #etiqueta…). */
 @Composable
