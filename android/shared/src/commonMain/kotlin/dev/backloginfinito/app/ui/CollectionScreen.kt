@@ -228,7 +228,8 @@ fun CollectionScreen() {
               view = key
             }
           }
-          lists.value?.forEach { l ->
+          // «Pendientes» ya es la primera vista
+          lists.value?.filter { it.role != "pendientes" }?.forEach { l ->
             Chip(l.name, selected = listId == l.id) {
               listId = l.id
             }

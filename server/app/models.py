@@ -152,8 +152,8 @@ class Copy(SQLModel, table=True):
 class GameList(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str = Field(index=True, unique=True)
-    # Reserva, Relleno y Abandonados tienen un papel especial en los carriles.
-    role: Optional[str] = None  # reserva | relleno | abandonados
+    # Algunas tienen un papel especial. Los huecos de Carriles se rellenan de Pendientes (lo prioritario) y Reserva (para después).
+    role: Optional[str] = None  # pendientes | reserva | relleno | abandonados
     external_id: Optional[str] = None
 
 
@@ -163,7 +163,7 @@ class ListItem(SQLModel, table=True):
     game_id: int = Field(foreign_key="game.id", index=True)
     position: int = 0
     notes: Optional[str] = None
-    # Solo en la Reserva: puesto en «Los siguientes» (1 = el primero). Vacío = lo ordena la app
+    # Solo en Pendientes y Reserva: puesto en «Los siguientes» (1 = el primero). Vacío = lo ordena la app
     pinned: Optional[int] = None
     # Venía de la cola de un carril (cuando cada uno tenía la suya): en qué orden te iba a tocar
     queued: Optional[int] = None
@@ -185,6 +185,8 @@ class LaneItem(SQLModel, table=True):
     done: bool = False
     done_at: Optional[date] = None
     notes: Optional[str] = None
+    # De qué lista salió (Pendientes o Reserva), para devolverlo ahí. Vacío = Pendientes
+    from_list: Optional[int] = None
 
 
 class PlaySession(SQLModel, table=True):

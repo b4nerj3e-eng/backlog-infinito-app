@@ -98,7 +98,7 @@ fun LanesScreen() {
       app.changed()
       app.toast(
         when {
-          replace != null -> "Entra ${game.name} y ${replace.name} vuelve a la Reserva"
+          replace != null -> "Entra ${game.name} y ${replace.name} vuelve a su lista"
           active -> "Ahora juegas a ${game.name}"
           else -> "${game.name} ya está en un hueco"
         }
@@ -252,9 +252,8 @@ private fun headline(l: LanesOut): String {
       playing.takeIf { it > 0 }?.let { "$it jugando" },
       waiting.takeIf { it > 0 }?.let { "$it para intercalar" },
       l.free.takeIf { it > 0 }?.let { if (it == 1) "1 hueco libre" else "$it huecos libres" },
-      "${l.reserve} en la Reserva",
     )
-    .joinToString(" · ") + "\n${fmtThousands(l.remainingHours)} h en total, hasta ${fmtMonthYear(l.endWithFullLanes)} a ${fmtHours(l.hoursPerDay)} al día"
+    .joinToString(" · ") + "\n${l.waiting} pendientes · ${l.reserve} en la Reserva\n${fmtThousands(l.remainingHours)} h sin contar la Reserva, hasta ${fmtMonthYear(l.endWithFullLanes)} a ${fmtHours(l.hoursPerDay)} al día"
 }
 
 /** Los huecos que estás jugando ya: los marcados «Jugando ahora» o, si no hay, los que no esperan turno. */
@@ -384,7 +383,7 @@ private fun NextNotice(lanes: LanesOut, onSuggest: () -> Unit) {
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("Queda un hueco hacia el ${fmtDayMonth(next.end)}", color = Color(0xFFD8DADF), fontSize = 12.5.sp)
         Text(
-          up?.let { "Luego, ${it.game}" } ?: "No queda nada en la Reserva",
+          up?.let { "Luego, ${it.game}" } ?: "No queda nada por jugar",
           fontWeight = FontWeight.Medium,
           fontSize = 15.sp,
           lineHeight = 18.sp,
@@ -393,7 +392,7 @@ private fun NextNotice(lanes: LanesOut, onSuggest: () -> Unit) {
         )
         if (up != null) {
           Text(
-            listOfNotNull(up.subgenre, up.hours?.let { fmtHours(it) }, "de tu Reserva").joinToString(" · "),
+            listOfNotNull(up.subgenre, up.hours?.let { fmtHours(it) }, if (up.source == "pendientes") "de Pendientes" else "de la Reserva").joinToString(" · "),
             color = Color(0xFFD0D3D9),
             fontSize = 12.sp,
             lineHeight = 15.sp,
@@ -502,18 +501,18 @@ private fun FreeSlot(free: Int, onSuggest: () -> Unit) {
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
       Text(if (free == 1) "Hueco libre" else "$free huecos libres", fontWeight = FontWeight.Medium, fontSize = 15.5.sp)
-      Text("Elige algo de la Reserva cuando quieras", color = Color(0xFFD0D3D9), fontSize = 13.sp, lineHeight = 16.sp)
+      Text("Elige qué entra cuando quieras", color = Color(0xFFD0D3D9), fontSize = 13.sp, lineHeight = 16.sp)
     }
     SuggestButton(Palette.accent, onSuggest)
   }
 }
 
-/** Saca un juego de su hueco: vuelve a la Reserva. */
+/** Saca un juego de su hueco: vuelve a Pendientes o a la Reserva, de donde saliera. */
 internal fun backToReserva(app: AppState, itemId: Int, name: String) =
   app.run {
     app.api.removeFromLane(itemId)
     app.changed()
-    app.toast("$name está ahora en la Reserva")
+    app.toast("$name vuelve a su lista")
   }
 
 // ---------------------------------------------------------------- Otras vistas de Carriles

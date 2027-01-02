@@ -1,4 +1,4 @@
-"""La Reserva: la única cantera de la que se rellenan los huecos de Carriles."""
+"""De dónde se rellenan los huecos de Carriles: Pendientes (prioridad alta) y Reserva (baja, para cuando se acaben)."""
 from __future__ import annotations
 
 import json
@@ -15,13 +15,23 @@ SNOOZE_KEY = "suggest_snoozed"
 SNOOZE_DAYS = 30
 
 
-def reserve_lists(session: Session) -> list[GameList]:
-    return list(session.exec(select(GameList).where(GameList.role == "reserva").order_by(GameList.id)).all())
+def pool_lists(session: Session) -> list[GameList]:
+    """Pendientes y Reserva, en ese orden."""
+    lists = session.exec(select(GameList).where(GameList.role.in_(("pendientes", "reserva")))).all()
+    return sorted(lists, key=lambda gl: (gl.role != "pendientes", gl.id))
 
 
 def reserve_items(session: Session) -> list[ListItem]:
-    ids = [gl.id for gl in reserve_lists(session)]
-    return list(session.exec(select(ListItem).where(ListItem.list_id.in_(ids)).order_by(ListItem.position, ListItem.id)).all())
+    """Lo que puede entrar en un hueco: los de Pendientes y, detrás, los de la Reserva."""
+    rank = {gl.id: n for n, gl in enumerate(pool_lists(session))}
+    items = session.exec(select(ListItem).where(ListItem.list_id.in_(list(rank)))).all()
+    return sorted(items, key=lambda li: (rank[li.list_id], li.position, li.id))
+
+
+def waiting_ids(session: Session) -> set[int]:
+    """Los juegos de Pendientes."""
+    lists = [gl.id for gl in pool_lists(session) if gl.role == "pendientes"]
+    return set(session.exec(select(ListItem.game_id).where(ListItem.list_id.in_(lists))).all())
 
 
 def reserve_ids(session: Session) -> set[int]:
@@ -103,23 +113,44 @@ def families_touched(session: Session, today: date) -> dict[str, tuple[date, boo
     return out
 
 
-# ---------------------------------------------------------------- De las colas a la Reserva
+# ---------------------------------------------------------------- De las colas a Pendientes
 
 
 def has_queues(session: Session) -> bool:
     open_items = session.exec(select(LaneItem.lane_id).where(LaneItem.done == False)).all()  # noqa: E712
-    return len(open_items) != len(set(open_items))
+    return len(open_items) != len(set(open_items)) or bool(_mixed(session))
+
+
+def _mixed(session: Session) -> list[ListItem]:
+    """Los que venían de una cola y la 0.1.84 dejó en la Reserva, mezclados con los demás."""
+    reserva = [gl.id for gl in pool_lists(session) if gl.role == "reserva"]
+    return list(session.exec(select(ListItem).where(ListItem.list_id.in_(reserva), ListItem.queued.is_not(None))).all())
+
+
+def split_pending(session: Session) -> int:
+    """Devuelve a Pendientes lo que estaba en las colas de los carriles, en el mismo orden."""
+    from .place import pendientes_place
+
+    mixed = _mixed(session)
+    if mixed:
+        list_id = int(pendientes_place(session).split(":", 1)[1])
+        for li in mixed:
+            li.list_id = list_id
+            session.add(li)
+        session.flush()
+    return len(mixed)
 
 
 def flatten_queues(session: Session, today: Optional[date] = None) -> int:
-    """Cada hueco se queda con un juego y el resto de su cola pasa a la Reserva, arriba y en el orden en que tocaban.
+    """Cada hueco se queda con un juego y el resto de su cola pasa a Pendientes, en el orden en que tocaban.
 
     Hace falta una vez (antes cada carril tenía su cola), y al importar el Excel o restaurar una copia de entonces.
     """
     from .lanes import build_schedule
-    from .place import reserva_place
+    from .place import pendientes_place
     from .today import active_games
 
+    moved = split_pending(session)
     active = active_games(session)
     rest: set[int] = set()
     for lane in session.exec(select(Lane)).all():
@@ -130,9 +161,9 @@ def flatten_queues(session: Session, today: Optional[date] = None) -> int:
             stays = next((i for i in items if i.game_id in active), items[0])
             rest |= {i.id for i in items if i is not stays}
     if not rest:
-        return 0
+        return moved
 
-    # Lo que se queda en un hueco no está además en la Reserva
+    # Lo que se queda en un hueco no está además en una lista
     kept = set(session.exec(select(LaneItem.game_id).where(LaneItem.done == False, LaneItem.id.not_in(rest))).all())  # noqa: E712
     for li in reserve_items(session):
         if li.game_id in kept:
@@ -142,12 +173,12 @@ def flatten_queues(session: Session, today: Optional[date] = None) -> int:
     queued = [(sl.lane.position, n, si) for sl in schedule.lanes for n, si in enumerate(sl.pending) if si.item.id in rest]
     queued.sort(key=lambda q: (q[2].start or date.max, q[2].turn or 0, q[1], q[0]))
 
-    list_id = int(reserva_place(session).split(":", 1)[1])
+    list_id = int(pendientes_place(session).split(":", 1)[1])
     already = {li.game_id: li for li in reserve_items(session)}
     first = min((li.position for li in already.values()), default=1) - len(queued)
     for n, (_, _, si) in enumerate(queued):
         li = already.get(si.game.id) or ListItem(list_id=list_id, game_id=si.game.id)
-        li.position = first + n
+        li.list_id, li.position = list_id, first + n
         li.queued = n + 1
         li.notes = li.notes or si.item.notes
         session.add(li)
@@ -156,4 +187,4 @@ def flatten_queues(session: Session, today: Optional[date] = None) -> int:
             session.add(si.entry)
         session.delete(si.item)
     session.flush()
-    return len(queued)
+    return moved + len(queued)

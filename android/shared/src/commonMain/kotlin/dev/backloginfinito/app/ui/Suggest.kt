@@ -143,7 +143,7 @@ private fun OverviewPage(finished: String?, data: Loaded<SuggestionsOut>, action
           when {
             finished != null && !out?.playing.isNullOrEmpty() -> "Sigues con ${out!!.playing.joinToString(" y ")}. Esto es lo que puede entrar en el hueco:"
             out?.freesOn != null -> "Los huecos están llenos hasta hacia el ${fmtDayMonth(out.freesOn)}. Una propuesta por cada criterio:"
-            else -> "Una propuesta por cada criterio, de tu Reserva y tu wishlist."
+            else -> "Una propuesta por cada criterio, de tus Pendientes, la Reserva y la wishlist."
           },
           color = Color(0xFFD0D3D9),
           fontSize = 13.5.sp,
@@ -153,7 +153,7 @@ private fun OverviewPage(finished: String?, data: Loaded<SuggestionsOut>, action
     }
     when {
       out != null && out.best == null && out.criteria.isEmpty() ->
-        item { Text("No hay nada que proponer: la Reserva está vacía o todo está en «Ahora no».", color = Palette.textMuted, fontSize = 14.sp) }
+        item { Text("No hay nada que proponer: no te queda nada o todo está en «Ahora no».", color = Palette.textMuted, fontSize = 14.sp) }
       out != null -> {
         out.best?.let { best -> item(key = "best") { BestCard(best, actions) { onOpen(SuggestPage.Why(best)) } } }
         item(key = "criteria") {
@@ -356,10 +356,10 @@ private fun WhyPage(g: GameCard, actions: SlotActions, back: (() -> Unit)?) {
 internal fun SwapDialog(game: GameCard, slots: List<GameCard>, onDismiss: () -> Unit, onPick: (GameCard) -> Unit) {
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("¿Cuál vuelve a la Reserva?") },
+    title = { Text("¿Cuál sale de su hueco?") },
     text = {
       Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text("En su hueco entra ${game.name}. No se pierde lo que llevas jugado.", color = Palette.textMuted, fontSize = 13.sp, lineHeight = 17.sp)
+        Text("En su lugar entra ${game.name}. El que salga vuelve a su lista y no se pierde lo que llevas jugado.", color = Palette.textMuted, fontSize = 13.sp, lineHeight = 17.sp)
         slots.forEach { s ->
           Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(s) }.padding(vertical = 7.dp),

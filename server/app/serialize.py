@@ -247,7 +247,8 @@ def schedule_out(session: Session, schedule: Schedule) -> dict:
         "pending": schedule.pending_count,
         "done": schedule.done_count,
         "free": len(schedule.free),
-        "reserve": len(schedule.pool),
+        "waiting": sum(1 for si in schedule.pool if si.waiting),
+        "reserve": sum(1 for si in schedule.pool if not si.waiting),
         "remaining_hours": round(schedule.remaining_hours, 1),
         "end_with_full_lanes": schedule.full_lanes_end,
         "end_of_last_lane": schedule.last_lane_end,
@@ -273,6 +274,7 @@ def _next_to_finish(schedule: Schedule) -> Optional[dict]:
             "game_id": si.game.id,
             "subgenre": si.subgenre.label if si.subgenre else None,
             "hours": round(si.remaining_hours, 1) if si.remaining_hours is not None else None,
+            "source": "pendientes" if si.waiting else "reserva",
             "why": because(pick_reasons(si, 2)),
         },
     }
@@ -288,7 +290,7 @@ def candidate_out(session: Session, si: ScheduledItem, reasons: int = 2, sagas: 
     """Un juego que podría entrar en un hueco: de la Reserva o de la wishlist."""
     return {
         **game_card(session, si.game, si.entry),
-        "source": "reserva" if si.owned else "wishlist",
+        "source": ("pendientes" if si.waiting else "reserva") if si.owned else "wishlist",
         "hours_played": si.entry.hours_played,
         "why": pick_reasons(si, reasons),
         "factors": si.fit.factors(),

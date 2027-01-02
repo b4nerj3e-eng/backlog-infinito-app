@@ -58,13 +58,15 @@ import dev.backloginfinito.app.data.SagaSummary
 /** Horas a partir de las que un juego ya no es corto (como en el servidor). */
 private const val SHORT = 15.0
 private const val ONLY_SHORT = "Cortos"
+private const val WAITING = "Pendientes"
+private const val RESERVE = "Reserva"
 
 private val reserveSorts =
   listOf("fit" to "Lo que mejor encaja", "order" to "El orden de la lista", "short" to "Los más cortos", "name" to "Por nombre")
 
 /** Cómo se está mirando la Reserva: filtro y orden. */
 internal class ReserveState(private val prefs: Prefs) {
-  /** Subgénero (familia) elegido, [ONLY_SHORT] o null para todos. */
+  /** Subgénero (familia) elegido, [WAITING], [RESERVE], [ONLY_SHORT] o null para todos. */
   var filter by mutableStateOf<String?>(null)
   private var sortState by mutableStateOf(prefs.reserveSort)
   var sort: String
@@ -78,6 +80,8 @@ internal class ReserveState(private val prefs: Prefs) {
     val shown =
       when (filter) {
         null -> games
+        WAITING -> games.filter { it.source == "pendientes" }
+        RESERVE -> games.filter { it.source != "pendientes" }
         ONLY_SHORT -> games.filter { (it.remainingHours ?: 999.0) <= SHORT }
         else -> games.filter { it.subgenre?.family == filter }
       }
@@ -96,7 +100,7 @@ internal fun rememberReserveState(): ReserveState {
   return remember { ReserveState(app.prefs) }
 }
 
-/** «Los siguientes», que ordenas tú, y el resto de la Reserva. */
+/** «Los siguientes», que ordenas tú, y el resto de Pendientes y de la Reserva. */
 internal fun LazyListScope.reserveItems(
   data: ReserveOut?,
   state: ReserveState,
@@ -110,7 +114,7 @@ internal fun LazyListScope.reserveItems(
     SectionHead("Los siguientes", if (data.next.size > 1) "los ordenas tú" else null)
     if (data.next.isEmpty()) {
       Text(
-        "Toca la chincheta de un juego de la Reserva para que entre antes que los demás. Si no fijas ninguno, se propone el que mejor encaja.",
+        "Toca la chincheta de un juego para que entre antes que los demás. Si no fijas ninguno, se propone el que mejor encaja de Pendientes.",
         color = Palette.textMuted,
         fontSize = 13.sp,
         lineHeight = 17.5.sp,
@@ -121,12 +125,14 @@ internal fun LazyListScope.reserveItems(
     }
   }
   item(key = "reserve") {
-    SectionHead("Reserva") { SortMenu(state) }
+    SectionHead("Pendientes y Reserva") { SortMenu(state) }
     val families = data.rest.mapNotNull { it.subgenre?.family }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       SoftChip(selected = state.filter == null, onClick = { state.filter = null }, label = { Text("Todos · ${data.rest.size}") })
-      (listOf(ONLY_SHORT) + families).forEach { f ->
-        SoftChip(selected = state.filter == f, onClick = { state.filter = if (state.filter == f) null else f }, label = { Text(f) })
+      val waiting = data.rest.count { it.source == "pendientes" }
+      val counts = mapOf(WAITING to waiting, RESERVE to data.rest.size - waiting)
+      (counts.filterValues { it > 0 }.keys + ONLY_SHORT + families).forEach { f ->
+        SoftChip(selected = state.filter == f, onClick = { state.filter = if (state.filter == f) null else f }, label = { Text(f + (counts[f]?.let { " · $it" } ?: "")) })
       }
     }
     if (data.sagas.count > 0) SagasLink(data.sagas, onSagas)
@@ -135,7 +141,7 @@ internal fun LazyListScope.reserveItems(
   if (shown.isEmpty()) {
     item(key = "empty") {
       Text(
-        if (data.rest.isEmpty()) "La Reserva está vacía. Añade juegos desde Buscar." else "Nada con ese filtro.",
+        if (data.rest.isEmpty()) "No queda nada por jugar. Añade juegos desde Buscar." else "Nada con ese filtro.",
         color = Palette.textMuted,
         fontSize = 13.sp,
         modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp),
@@ -228,6 +234,7 @@ internal fun GameFacts(g: GameCard) {
           g.remainingHours?.let { fmtHours(it) },
           g.hoursPlayed?.takeIf { it >= 1 }?.let { "ya llevas ${fmtHours(it)}" },
           "wishlist".takeIf { g.source == "wishlist" },
+          "Reserva".takeIf { g.source == "reserva" },
         )
       if (g.subgenre != null && rest.isNotEmpty()) append(" · ")
       append(rest.joinToString(" · "))
@@ -238,7 +245,7 @@ internal fun GameFacts(g: GameCard) {
   )
 }
 
-/** «Los siguientes»: se ordenan arrastrando el asa y la chincheta los devuelve a la Reserva. */
+/** «Los siguientes»: se ordenan arrastrando el asa y la chincheta los devuelve a la lista. */
 @Composable
 private fun NextList(games: List<GameCard>, onOpen: (GameCard) -> Unit, onChange: (List<Int>) -> Unit) {
   var order by remember(games) { mutableStateOf(games) }

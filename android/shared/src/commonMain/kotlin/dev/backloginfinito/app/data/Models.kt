@@ -56,7 +56,7 @@ data class GameCard(
   val factors: List<Factor> = emptyList(),
   /** Puesto en «Los siguientes». */
   val pinned: Int? = null,
-  /** Su sitio en la lista Reserva. */
+  /** Su sitio en la lista: los de Pendientes y, detrás, los de la Reserva. */
   val order: Int = 0,
   /** repeated | saga | snoozed | unreleased. */
   val block: String? = null,
@@ -84,6 +84,8 @@ data class NextUp(
   @SerialName("game_id") val gameId: Int? = null,
   val subgenre: String? = null,
   val hours: Double? = null,
+  /** pendientes o reserva. */
+  val source: String? = null,
   val why: String? = null,
 )
 
@@ -114,7 +116,9 @@ data class LanesOut(
   val done: Int,
   /** Huecos sin juego. */
   val free: Int = 0,
-  /** Juegos en la Reserva. */
+  /** Juegos en Pendientes (prioridad alta), sin contar los de los huecos. */
+  val waiting: Int = 0,
+  /** Juegos en la Reserva (para cuando se acaben los pendientes). */
   val reserve: Int = 0,
   @SerialName("remaining_hours") val remainingHours: Double,
   @SerialName("end_with_full_lanes") val endWithFullLanes: String? = null,
@@ -306,7 +310,7 @@ data class DiscoverSection(
 
 @Serializable data class DiscoverOut(val igdb: Boolean = false, val sections: List<DiscoverSection> = emptyList())
 
-/** La Reserva: «Los siguientes», en tu orden, y el resto por lo que mejor encaja. */
+/** Pendientes y Reserva: «Los siguientes», en tu orden, y el resto por lo que mejor encaja. */
 @Serializable
 data class ReserveOut(val next: List<GameCard> = emptyList(), val rest: List<GameCard> = emptyList(), val sagas: SagaSummary = SagaSummary())
 
@@ -498,7 +502,7 @@ data class StatsOut(
 
 @Serializable data class DurationGap(val key: String, val label: String, val games: Int = 0)
 
-/** [replace]: con los huecos llenos, el juego que vuelve a la Reserva. */
+/** [replace]: con los huecos llenos, el juego que vuelve a su lista. */
 @Serializable data class EnterBody(@SerialName("game_id") val gameId: Int, val active: Boolean = false, val replace: Int? = null)
 
 @Serializable

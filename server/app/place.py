@@ -1,4 +1,4 @@
-"""Dónde está cada juego: un solo sitio a la vez (un hueco de Carriles, una lista como Reserva o Relleno, o la wishlist)."""
+"""Dónde está cada juego: un solo sitio a la vez (un hueco de Carriles, una lista como Pendientes, Reserva o Relleno, o la wishlist)."""
 from __future__ import annotations
 
 from typing import Optional
@@ -38,6 +38,24 @@ def reserva_place(session: Session) -> str:
     return f"list:{gl.id}"
 
 
+def pendientes_place(session: Session) -> str:
+    """La lista Pendientes, lo que quieres jugar antes que la Reserva (la crea si no existe)."""
+    gl = session.exec(select(GameList).where(GameList.role == "pendientes")).first()
+    if gl is None:
+        gl = session.exec(select(GameList).where(GameList.name == "Pendientes")).first() or GameList(name="Pendientes")
+        gl.role = "pendientes"
+        session.add(gl)
+        session.flush()
+    return f"list:{gl.id}"
+
+
+def home_place(session: Session, game_id: int) -> str:
+    """Adónde vuelve un juego al salir de su hueco: a la lista de la que salió o, si no consta, a Pendientes."""
+    item = session.exec(select(LaneItem).where(LaneItem.game_id == game_id).order_by(LaneItem.done, LaneItem.id.desc())).first()
+    gl = session.get(GameList, item.from_list) if item and item.from_list else None
+    return f"list:{gl.id}" if gl else pendientes_place(session)
+
+
 def free_lane(session: Session, wanted: Optional[str] = None) -> Lane:
     """Un hueco sin juego: el pedido si está vacío o, si no, el primero que lo esté."""
     lanes = session.exec(select(Lane).order_by(Lane.position, Lane.code)).all()
@@ -66,7 +84,10 @@ def set_place(session: Session, game: Game, place: Optional[str]) -> None:
     for li in session.exec(select(LaneItem).where(LaneItem.game_id == game.id, LaneItem.done == False)).all():  # noqa: E712
         touched_lanes.add(li.lane_id)
         session.delete(li)
+    from_list = None
     for item in session.exec(select(ListItem).where(ListItem.game_id == game.id)).all():
+        if session.get(GameList, item.list_id).role in ("pendientes", "reserva"):
+            from_list = item.list_id
         session.delete(item)
     session.flush()
     entry.wishlist = place == "wishlist"
@@ -76,7 +97,7 @@ def set_place(session: Session, game: Game, place: Optional[str]) -> None:
     if place and place.startswith("lane:"):
         lane = free_lane(session, place.split(":", 1)[1])
         last = max((i.position for i in session.exec(select(LaneItem).where(LaneItem.lane_id == lane.id)).all()), default=0)
-        session.add(LaneItem(lane_id=lane.id, game_id=game.id, position=last + 10))
+        session.add(LaneItem(lane_id=lane.id, game_id=game.id, position=last + 10, from_list=from_list))
         touched_lanes.add(lane.id)
     elif place and place.startswith("list:"):
         gl = session.get(GameList, int(place.split(":", 1)[1]))
