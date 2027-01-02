@@ -411,7 +411,7 @@ fun YearsCard() {
   val detail = rememberLoad(year, cache = "year") { app.api.year(year) }
   StatCard("Tu año en juegos", null) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      list.take(8).forEach { y -> SoftChip(selected = y.year == year, onClick = { selected = y.year }, label = { Text(y.year.toString()) }) }
+      list.forEach { y -> SoftChip(selected = y.year == year, onClick = { selected = y.year }, label = { Text(y.year.toString()) }) }
     }
     fun diff(a: Number, b: Number?): String {
       if (b == null) return ""
