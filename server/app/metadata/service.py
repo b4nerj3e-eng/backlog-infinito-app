@@ -29,6 +29,7 @@ IGDB_FIELDS = (
     "platforms",
     "developers",
     "similar",
+    "collections",
 )
 
 
@@ -111,6 +112,23 @@ class MetadataService:
         session.commit()
         session.refresh(game)
         return game
+
+    async def fill_collections(self, session: Session) -> None:
+        """Las series de los juegos que se guardaron antes de que la app las pidiera, todas de una vez."""
+        if not self.igdb.configured:
+            return
+        games = [g for g in session.exec(select(Game).where(Game.igdb_id.is_not(None))).all() if g.collections is None]
+        if not games:
+            return
+        try:
+            found = await self.igdb.collections([g.igdb_id for g in games])
+        except (httpx.HTTPError, KeyError, ValueError) as exc:
+            log.warning("IGDB no dio las sagas: %r", exc)
+            return
+        for g in games:
+            g.collections = found.get(g.igdb_id, [])
+            session.add(g)
+        session.commit()
 
     def needs_refresh(self, game: Game) -> bool:
         return bool(

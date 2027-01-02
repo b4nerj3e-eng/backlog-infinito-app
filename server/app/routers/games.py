@@ -414,6 +414,12 @@ async def add_game(body: AddGame, background: BackgroundTasks, session: Session 
         normalize_copy(new_copy)
         session.add(new_copy)
     touch(entry)
+    if data and game.collections is None:
+        game.collections = data.get("collections")
+    session.flush()
+    from ..sagas import sync
+
+    sync(session)
 
     # Un solo sitio: un hueco de Carriles, la lista elegida (Reserva por defecto) o la wishlist
     from ..place import set_place

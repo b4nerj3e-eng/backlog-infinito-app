@@ -329,7 +329,9 @@ private fun WhyPage(g: GameCard, actions: SlotActions, back: (() -> Unit)?) {
       }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      if (actions.free > 0) {
+      if (g.block == "saga") {
+        PillButton("Ver la saga", null, { app.openGame(g.id) }, Modifier.weight(1f))
+      } else if (actions.free > 0) {
         PillButton("Al hueco", null, { actions.enter(g, false) }, Modifier.weight(1f), color = Palette.good)
         PillButton("Jugar ya", null, { actions.enter(g, true) }, Modifier.weight(1f))
       } else {

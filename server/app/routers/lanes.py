@@ -16,6 +16,7 @@ from ..lanes import build_schedule
 from ..models import Game, Lane, LaneItem, Status
 from ..place import free_lane, reserva_place, set_place
 from ..pool import next_ids, set_next, snooze
+from ..sagas import check_turn
 from ..serialize import candidate_out, schedule_out
 from ..sessions import effective_hours_per_day
 
@@ -94,6 +95,10 @@ def enter(body: Enter, session: Session = Depends(get_session)):
         raise HTTPException(404, "No existe ese juego.")
     if session.exec(select(LaneItem).where(LaneItem.game_id == game.id, LaneItem.done == False)).first():  # noqa: E712
         raise HTTPException(409, "Ese juego ya está en un hueco.")
+    try:
+        check_turn(session, game)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     code = ""
     if body.replace is not None:
         out = session.exec(select(LaneItem).where(LaneItem.game_id == body.replace, LaneItem.done == False)).first()  # noqa: E712
@@ -203,8 +208,10 @@ def delete_item(item_id: int, session: Session = Depends(get_session)):
 
 def _pool_out(session: Session) -> dict:
     schedule = _schedule(session)
-    cards = [candidate_out(session, si) for si in schedule.pool]
+    cards = [candidate_out(session, si, sagas=schedule.sagas) for si in schedule.pool]
+    chains = schedule.sagas.chains
     return {
+        "sagas": {"count": len(chains), "undecided": sum(1 for c in chains if c.ordered is None)},
         "next": [c for c in cards if c["pinned"] is not None],
         "rest": [c for c in cards if c["pinned"] is None],
     }

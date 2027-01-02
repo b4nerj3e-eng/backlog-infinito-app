@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.PushPin
@@ -52,6 +53,7 @@ import androidx.compose.ui.zIndex
 import dev.backloginfinito.app.data.GameCard
 import dev.backloginfinito.app.data.Prefs
 import dev.backloginfinito.app.data.ReserveOut
+import dev.backloginfinito.app.data.SagaSummary
 
 /** Horas a partir de las que un juego ya no es corto (como en el servidor). */
 private const val SHORT = 15.0
@@ -101,6 +103,7 @@ internal fun LazyListScope.reserveItems(
   onOpen: (GameCard) -> Unit,
   onNext: (List<Int>) -> Unit,
   onPin: (GameCard) -> Unit,
+  onSagas: () -> Unit,
 ) {
   if (data == null) return
   item(key = "next") {
@@ -126,6 +129,7 @@ internal fun LazyListScope.reserveItems(
         SoftChip(selected = state.filter == f, onClick = { state.filter = if (state.filter == f) null else f }, label = { Text(f) })
       }
     }
+    if (data.sagas.count > 0) SagasLink(data.sagas, onSagas)
   }
   val shown = state.apply(data.rest)
   if (shown.isEmpty()) {
@@ -156,6 +160,20 @@ internal fun LazyListScope.reserveItems(
         Icon(Icons.Outlined.PushPin, contentDescription = "Poner en Los siguientes", tint = Palette.textQuiet, modifier = Modifier.size(20.dp))
       }
     }
+  }
+}
+
+/** «Sagas · 3 por decidir»: abre la lista de sagas. */
+@Composable
+private fun SagasLink(sagas: SagaSummary, onClick: () -> Unit) {
+  Row(
+    Modifier.padding(horizontal = 14.dp, vertical = 4.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Text("Orden de las sagas", color = Palette.text, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+    if (sagas.undecided > 0) Text("${sagas.undecided} por decidir", color = Palette.warning, fontSize = 13.sp)
+    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = Palette.textMuted, modifier = Modifier.size(18.dp))
   }
 }
 
@@ -192,6 +210,8 @@ private fun ReserveCard(g: GameCard, modifier: Modifier) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(g.name, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, lineHeight = 17.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
       GameFacts(g)
+      // Si espera a otro de su saga, el aviso ya dice a cuál
+      g.saga?.takeIf { g.block == null || g.block == "repeated" }?.let { Text((if (it.number == 1) "Primero de ${it.name}" else "Siguiente de ${it.name}, ${it.number} de ${it.total}"), color = Palette.good, fontSize = 12.sp, lineHeight = 15.sp) }
       g.blockText?.let { Text(it, color = Palette.warning, fontSize = 12.sp, lineHeight = 15.sp) }
     }
   }

@@ -65,11 +65,14 @@ class FakeIGDB:
         g = self.games.get(igdb_id)
         if not g:
             return None
-        base = {k: [] for k in ("screenshots", "videos", "genres", "themes", "platforms", "developers", "similar")}
+        base = {k: [] for k in ("screenshots", "videos", "genres", "themes", "platforms", "developers", "similar", "collections")}
         base.update({"summary": None, "storyline": None, "rating": None, "cover_url": None, "background_url": None, "release_date": None})
         base.update(g)
         base["igdb_id"] = igdb_id
         return base
+
+    async def collections(self, igdb_ids):
+        return {i: self.games.get(i, {}).get("collections", []) for i in igdb_ids}
 
     async def time_to_beat(self, igdb_id):
         return self.games.get(igdb_id, {}).get("_ttb")

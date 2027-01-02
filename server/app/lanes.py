@@ -20,6 +20,7 @@ from . import advisor
 from .catalog import estimate_hours, remaining_hours
 from .deals import deal_out
 from .models import Entry, Game, Goal, Lane, LaneItem, Subgenre, Status
+from .sagas import Sagas, load as load_sagas, wait_text
 
 # Duración supuesta de los juegos sin horas todavía, solo para el reparto de los días
 UNKNOWN_HOURS = 30.0
@@ -45,8 +46,9 @@ class ScheduledItem:
     order: int = 0  # su sitio en la lista Reserva
     fit: Optional[advisor.Score] = None  # cómo encaja en el hueco que queda libre antes
     owned: bool = True  # False = de la wishlist
-    block: Optional[str] = None  # por qué no puede entrar todavía: «repeated» | «unreleased» | «snoozed»
+    block: Optional[str] = None  # por qué no puede entrar todavía: «repeated» | «saga» | «unreleased» | «snoozed»
     block_text: Optional[str] = None
+    after: set[int] = field(default_factory=set)  # los de su saga que hay que terminar antes
 
 
 @dataclass
@@ -83,6 +85,7 @@ class Schedule:
     profile: advisor.Profile = field(default_factory=advisor.Profile)
     pool: list[ScheduledItem] = field(default_factory=list)  # la Reserva, en el orden en que entraría
     context: Optional[advisor.Context] = None  # con qué se ha puntuado la Reserva
+    sagas: Sagas = field(default_factory=Sagas)
 
     @property
     def slots(self) -> int:
@@ -146,7 +149,7 @@ def _round_days(days: float) -> int:
     return int(math.floor(days + 0.5))
 
 
-def player_profile(session: Session, today: date) -> advisor.Profile:
+def player_profile(session: Session, today: date, sagas: Sagas) -> advisor.Profile:
     """Lo que el consejero sabe de ti: notas, abandonos, objetivos de este mes y de este año, y sagas."""
     rows = session.exec(
         select(Game, Entry, Subgenre)
@@ -158,7 +161,14 @@ def player_profile(session: Session, today: date) -> advisor.Profile:
         if goal.game_id and goal.month in (None, today.month):
             if goal.month or goal.game_id not in goals:
                 goals[goal.game_id] = MONTHS[goal.month - 1] if goal.month else "este año"
-    return advisor.profile_from(((g, e, s.family if s else None) for g, e, s in rows), goals)
+    profile = advisor.profile_from(((g, e, s.family if s else None) for g, e, s in rows), goals)
+    for game_id, chain in sagas.by_game.items():
+        before = chain.previous(game_id) if chain.ordered else None
+        if before:
+            profile.previous[game_id] = (before.game.name, before.finished)
+        elif chain.ordered is not None:
+            profile.loose.add(game_id)
+    return profile
 
 
 def last_finished(schedule: Schedule) -> list[advisor.Last]:
@@ -181,7 +191,16 @@ def build_schedule(
 ) -> Schedule:
     today = today or date.today()
     lanes = session.exec(select(Lane).order_by(Lane.position, Lane.code)).all()
-    schedule = Schedule(lanes=[], hours_per_day=hours_per_day, today=today, parallel=parallel, active_ids=set(active_ids or []), profile=player_profile(session, today))
+    sagas = load_sagas(session)
+    schedule = Schedule(
+        lanes=[],
+        hours_per_day=hours_per_day,
+        today=today,
+        parallel=parallel,
+        active_ids=set(active_ids or []),
+        profile=player_profile(session, today, sagas),
+        sagas=sagas,
+    )
 
     for lane in lanes:
         sl = ScheduledLane(lane=lane)
@@ -194,6 +213,7 @@ def build_schedule(
             entry = session.exec(select(Entry).where(Entry.game_id == item.game_id)).first()
             si = _scheduled(session, item, game, entry)
             if not item.done:
+                si.after = {m.game.id for m in sagas.before(game.id)}
                 pos += 1
                 si.position = pos
             sl.items.append(si)
@@ -235,6 +255,7 @@ def _rank_pool(session: Session, schedule: Schedule) -> None:
         busy={_family(l.current): l.current.game.name for l in schedule.lanes if l is not leaving and _family(l.current)},
         profile=schedule.profile,
         touched=families_touched(session, schedule.today),
+        sagas=schedule.sagas,
     )
     away = snoozed(session, schedule.today)
     in_lanes = {si.game.id for l in schedule.lanes for si in l.pending}
@@ -251,7 +272,7 @@ def _rank_pool(session: Session, schedule: Schedule) -> None:
         assess(si, ctx, away, owned=True)
         pool.append(si)
         in_lanes.add(game.id)
-    waits = {None: 0, "repeated": 1, "snoozed": 2, "unreleased": 3}
+    waits = {None: 0, "repeated": 1, "saga": 2, "snoozed": 3, "unreleased": 4}
     pool.sort(key=lambda si: (si.pinned is None, si.pinned or 0, waits[si.block], -round(si.fit.points, 3), si.game.id))
     schedule.pool = pool
 
@@ -263,12 +284,16 @@ def assess(si: ScheduledItem, ctx: advisor.Context, away: dict[int, date], owned
     si.fit = advisor.score_candidate(si.game, si.entry, family, si.remaining_hours, deal_out(si.game), owned, ctx)
     if si.queued:
         si.fit.add(max(24 - si.queued / 2, 12), "ya lo tenías en cola en los carriles", "wish", shown=0.3)
+    before = ctx.sagas.before(si.game.id)
+    si.after = {m.game.id for m in before}
     released = si.game.release_date
     if released and released > ctx.today:
         si.block, si.block_text = "unreleased", "Aún no ha salido"
     elif si.game.id in away and si.pinned is None:
         until = away[si.game.id]
         si.block, si.block_text = "snoozed", f"No se propone hasta el {until.day} de {MONTHS[until.month - 1]}"
+    elif before:
+        si.block, si.block_text = "saga", wait_text(before)
     elif family in ctx.busy:
         si.block, si.block_text = "repeated", f"Espera: ya tienes {ctx.busy[family]}, también {family}"
 
@@ -301,6 +326,10 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
     def day(t: float) -> date:
         return today + timedelta(days=_round_days(t))
 
+    def waits(si: ScheduledItem) -> bool:
+        """Si antes va otro de su saga que aún está en un hueco o en la Reserva."""
+        return bool(si.after & ({q[0].game.id for q in queues.values() if q} | {c.game.id for c in pool}))
+
     def start(i: int) -> None:
         nonlocal turns_given
         si = queues[i][0]
@@ -315,7 +344,8 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
         if not pool:
             return
         busy = {_family(q[0]) for q in queues.values()} - {None}
-        si = next((c for c in pool if _family(c) not in busy), pool[0])
+        ready = [c for c in pool if not waits(c)] or pool
+        si = next((c for c in ready if _family(c) not in busy), ready[0])
         pool.remove(si)
         queues[i] = [si]
         schedule.lanes[i].upcoming.append(si)
@@ -337,6 +367,11 @@ def _simulate(schedule: Schedule, active_ids: set[int]) -> None:
             waiting = [i for i in queues if i not in running]
             if not waiting:
                 return
+            # Primero lo que va antes en su saga; si solo queda eso por delante, espera a que acabe
+            ready = [i for i in waiting if not waits(queues[i][0])]
+            if not ready and running:
+                return
+            waiting = ready or waiting
             if schedule.parallel > 0:
                 # No empieza un juego del mismo subgénero que otro en marcha: entra antes otro.
                 # Si todos chocan, espera (sus horas van a los que están en marcha).

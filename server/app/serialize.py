@@ -13,6 +13,7 @@ from .stores import store_playtime
 from .lanes import Schedule, ScheduledItem, find_clashes
 from .models import Copy, Entry, Game, GameList, Lane, LaneItem, ListItem, PlaySession, Subgenre, Tracker
 from .platforms import igdb_platforms
+from .sagas import Sagas, chain_out, load as load_sagas, place_out
 
 
 def subgenre_out(sub: Optional[Subgenre]) -> Optional[dict]:
@@ -112,6 +113,7 @@ def game_detail(session: Session, game: Game) -> dict:
             "screenshots": game.screenshots,
             "videos": game.videos,
             "similar": game.similar,
+            "saga": _saga(session, game.id),
             "rating": game.rating,
             "hltb": hltb_out(game),
             "entry": None
@@ -140,6 +142,11 @@ def game_detail(session: Session, game: Game) -> dict:
         }
     )
     return card
+
+
+def _saga(session: Session, game_id: int) -> Optional[dict]:
+    chain = load_sagas(session).by_game.get(game_id)
+    return chain_out(session, chain) if chain else None
 
 
 def _retro(session, game_id):
@@ -277,7 +284,7 @@ def pick_reasons(si: ScheduledItem, limit: int) -> list[str]:
     return (mine + si.fit.reasons(limit))[:limit]
 
 
-def candidate_out(session: Session, si: ScheduledItem, reasons: int = 2) -> dict:
+def candidate_out(session: Session, si: ScheduledItem, reasons: int = 2, sagas: Optional[Sagas] = None) -> dict:
     """Un juego que podría entrar en un hueco: de la Reserva o de la wishlist."""
     return {
         **game_card(session, si.game, si.entry),
@@ -289,4 +296,5 @@ def candidate_out(session: Session, si: ScheduledItem, reasons: int = 2) -> dict
         "order": si.order,
         "block": si.block,
         "block_text": si.block_text,
+        "saga": place_out(sagas, si.game.id) if sagas else None,
     }

@@ -168,6 +168,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
   var rematchSheet by remember { mutableStateOf(false) }
   var moreMenu by remember { mutableStateOf(false) }
   var storeSheet by remember { mutableStateOf(false) }
+  var afterSheet by remember { mutableStateOf(false) }
   var sessionDialog by remember { mutableStateOf(false) }
   var sessionsVersion by remember { mutableStateOf(0) }
   var finishDialog by remember { mutableStateOf(false) }
@@ -248,6 +249,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
             } else if (game.mine) {
               DropdownMenuItem(text = { Text("Coger las horas de PlayStation o Steam") }, onClick = { moreMenu = false; storeSheet = true })
             }
+            if (!game.relleno) DropdownMenuItem(text = { Text("Va después de otro juego…") }, onClick = { moreMenu = false; afterSheet = true })
             DropdownMenuItem(
               text = { Text("¿No es este juego? Corregir en IGDB") },
               onClick = { moreMenu = false; rematchSheet = true },
@@ -452,6 +454,13 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
         }
       }
 
+      game.saga?.let { saga ->
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          SectionTitle("Saga")
+          SagaCard(saga, expanded = true, onToggle = null, onSaved = { all -> onChange(game.copy(saga = all.firstOrNull { s -> s.games.any { it.id == game.id } })) }, onOpen = { app.openGame(it) }, current = game.id)
+        }
+      }
+
       HistorySection(game)
       TrophiesSection(game.id, game.name, game.trophies, laneColor, onChange)
 
@@ -647,6 +656,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
   if (storeSheet) {
     StoreLinkSheet(game.id, game.name, onDismiss = { storeSheet = false }, onLinked = onChange)
   }
+  if (afterSheet) GoesAfterSheet(game.id, game.name) { afterSheet = false }
   if (sessionDialog) {
     LogSessionDialog(
       game.id,

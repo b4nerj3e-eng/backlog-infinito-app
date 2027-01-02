@@ -53,6 +53,12 @@ class Game(SQLModel, table=True):
     similar: list[dict] = Field(default_factory=list, sa_column=Column(JSON))
     rating: Optional[float] = None
     igdb_fetched_at: Optional[datetime] = None
+    # Series de IGDB a las que pertenece: [{"id": 1, "name": "Danganronpa"}]. None = sin preguntar
+    collections: Optional[list[dict]] = Field(default=None, sa_column=Column(JSON))
+    # Su saga en la app (sagas.py), el puesto si lo has puesto tú y si la has elegido a mano
+    saga_id: Optional[int] = Field(default=None, index=True)
+    saga_order: Optional[int] = None
+    saga_fixed: Optional[bool] = None
 
     # Duraciones en horas (HLTB, o IGDB como respaldo).
     hltb_id: Optional[int] = None
@@ -75,6 +81,15 @@ class Game(SQLModel, table=True):
     itad_slug: Optional[str] = None
     deal: Optional[dict] = Field(default=None, sa_column=Column(JSON))
     deal_fetched_at: Optional[datetime] = None
+
+
+class Saga(SQLModel, table=True):
+    """Juegos que van juntos. `ordered`: si hay que jugarlos en orden (None = por decidir)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    igdb_id: Optional[int] = Field(default=None, index=True, unique=True)
+    ordered: Optional[bool] = None
 
 
 class Subgenre(SQLModel, table=True):

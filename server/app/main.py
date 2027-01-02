@@ -13,7 +13,7 @@ from .auth import require_token
 from .db import init_db
 from .metadata import jobs
 from . import backup, web
-from .routers import extras, games, imports, lanes, meta, relleno, sessions
+from .routers import extras, games, imports, lanes, meta, relleno, sagas, sessions
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -40,7 +40,7 @@ def health():
     return {"ok": True}
 
 
-for module in (games, lanes, meta, imports, extras, relleno, sessions):
+for module in (games, lanes, meta, imports, extras, relleno, sagas, sessions):
     app.include_router(module.router, dependencies=[Depends(require_token)])
 
 

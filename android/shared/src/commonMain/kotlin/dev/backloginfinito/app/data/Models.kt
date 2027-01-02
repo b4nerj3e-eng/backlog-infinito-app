@@ -58,9 +58,11 @@ data class GameCard(
   val pinned: Int? = null,
   /** Su sitio en la lista Reserva. */
   val order: Int = 0,
-  /** repeated | snoozed | unreleased. */
+  /** repeated | saga | snoozed | unreleased. */
   val block: String? = null,
   @SerialName("block_text") val blockText: String? = null,
+  /** Su puesto en una saga en la que importa el orden. */
+  val saga: SagaPlace? = null,
   /** Lo que cuenta el criterio de la lista («4 h, unos 2 días a tu ritmo»). */
   val text: String? = null,
 )
@@ -245,6 +247,7 @@ data class GameDetail(
   @SerialName("logged_hours") val loggedHours: Double = 0.0,
   val lane: LaneRef? = null,
   val deal: Deal? = null,
+  val saga: SagaOut? = null,
 ) {
   val mine: Boolean
     get() = inCollection || listed
@@ -304,7 +307,27 @@ data class DiscoverSection(
 @Serializable data class DiscoverOut(val igdb: Boolean = false, val sections: List<DiscoverSection> = emptyList())
 
 /** La Reserva: «Los siguientes», en tu orden, y el resto por lo que mejor encaja. */
-@Serializable data class ReserveOut(val next: List<GameCard> = emptyList(), val rest: List<GameCard> = emptyList())
+@Serializable
+data class ReserveOut(val next: List<GameCard> = emptyList(), val rest: List<GameCard> = emptyList(), val sagas: SagaSummary = SagaSummary())
+
+/** Cuántas sagas tienes y en cuántas falta decir si importa el orden. */
+@Serializable data class SagaSummary(val count: Int = 0, val undecided: Int = 0)
+
+@Serializable data class SagaPlace(val id: Int, val name: String, val number: Int, val total: Int)
+
+/** state: done | dropped | playing | next | waits | pending. */
+@Serializable
+data class SagaGame(
+  val id: Int,
+  val name: String,
+  @SerialName("cover_url") val coverUrl: String? = null,
+  @SerialName("release_date") val releaseDate: String? = null,
+  val wishlist: Boolean = false,
+  val state: String = "pending",
+)
+
+/** Una saga con sus juegos en orden. [ordered] null = por decidir si importa. */
+@Serializable data class SagaOut(val id: Int, val name: String, val ordered: Boolean? = null, val games: List<SagaGame> = emptyList())
 
 @Serializable
 data class SuggestionsOut(
@@ -378,6 +401,8 @@ data class FinishBody(
   val review: String? = null,
   @SerialName("finished_on") val finishedOn: String? = null,
 )
+
+@Serializable data class SagaBody(val ordered: Boolean? = null, @SerialName("game_ids") val gameIds: List<Int>? = null)
 
 @Serializable data class NextBody(@SerialName("game_ids") val gameIds: List<Int>)
 

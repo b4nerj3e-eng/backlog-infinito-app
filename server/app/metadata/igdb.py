@@ -18,7 +18,8 @@ GAME_FIELDS = (
     "videos.video_id,videos.name,genres.name,themes.name,"
     "platforms.name,platforms.abbreviation,"
     "involved_companies.developer,involved_companies.company.name,"
-    "similar_games.name,similar_games.cover.image_id"
+    "similar_games.name,similar_games.cover.image_id,"
+    "collections.name"
 )
 SEARCH_FIELDS = "name,first_release_date,cover.image_id,platforms.abbreviation,platforms.name,total_rating"
 
@@ -52,6 +53,11 @@ def parse_search_result(raw: dict) -> dict:
         "platforms": list(dict.fromkeys(p for p in (canonical_igdb(x) for x in _platforms(raw.get("platforms"))) if p)),
         "rating": raw.get("total_rating"),
     }
+
+
+def parse_collections(raw: dict) -> list[dict]:
+    """Las series del juego («Danganronpa»)."""
+    return [{"id": c["id"], "name": c["name"]} for c in raw.get("collections") or [] if isinstance(c, dict) and c.get("name")]
 
 
 def parse_game(raw: dict) -> dict:
@@ -89,6 +95,7 @@ def parse_game(raw: dict) -> dict:
             for s in raw.get("similar_games") or []
             if isinstance(s, dict) and s.get("id")
         ],
+        "collections": parse_collections(raw),
     }
 
 
@@ -148,6 +155,16 @@ class IGDBClient:
     async def game(self, igdb_id: int) -> Optional[dict]:
         rows = await self.query("games", f"fields {GAME_FIELDS}; where id = {int(igdb_id)};")
         return parse_game(rows[0]) if rows else None
+
+    async def collections(self, igdb_ids: list[int]) -> dict[int, list[dict]]:
+        """Las series de muchos juegos de una vez (hasta 500 por petición)."""
+        out: dict[int, list[dict]] = {}
+        for i in range(0, len(igdb_ids), 500):
+            part = igdb_ids[i : i + 500]
+            rows = await self.query("games", f"fields collections.name; where id = ({','.join(str(int(n)) for n in part)}); limit 500;")
+            found = {r["id"]: parse_collections(r) for r in rows}
+            out.update({n: found.get(n, []) for n in part})
+        return out
 
     async def best_match(self, name: str, year: Optional[int] = None) -> Optional[dict]:
         results = await self.search(name, limit=10)
