@@ -2,7 +2,7 @@
 
 Gestor personal de la colección de juegos: pendientes, wishlist, listas, subgéneros,
 duraciones de HowLongToBeat y, sobre todo, **carriles**: los 6 huecos de "jugando", que
-se rellenan desde una sola Reserva, y la fecha en que acabará cada juego.
+se rellenan con tus Pendientes y, después, con la Reserva, y la fecha en que acabará cada juego.
 
 Son dos piezas:
 
@@ -70,7 +70,7 @@ docker compose exec backlog-infinito python -m app.cli rellenar
 - `importar` lee `*GameCollection*.csv`, `*Wishlist*.csv` y `*Lists*.csv`, y del Excel
   las hojas Carriles, Reserva + Wishlist y las horas al día de Resumen. Se puede repetir:
   actualiza en lugar de duplicar. El primer juego de cada carril va a su hueco y el resto de
-  las colas, a la Reserva en el orden en que tocaban.
+  las colas, a Pendientes en el orden en que tocaban.
 - `rellenar` trae de IGDB portada, fondo, capturas, vídeos, géneros, temas, estudio y
   juegos parecidos; de HowLongToBeat las tres duraciones (si HLTB falla usa las de IGDB);
   y de SteamGridDB portada vertical y fondo. La primera vez tarda unos minutos.
@@ -81,7 +81,7 @@ y `POST /api/import/carriles`.
 ## Cómo se calculan las fechas
 
 Las horas del día se reparten entre los juegos que llevas a la vez (Ajustes); los demás
-huecos esperan turno y, al quedar uno libre, entra el que mejor encaja de la Reserva.
+huecos esperan turno y, al quedar uno libre, entra el que mejor encaja de Pendientes o, si no hay, de la Reserva.
 Cada juego dura sus horas restantes (tu estimación, o HLTB historia si no hay, menos
 lo jugado) a esa velocidad.
 
@@ -94,7 +94,7 @@ Con el servidor arrancado, la documentación interactiva está en `/docs`. Lo pr
 | `GET /api/lanes` | Los 6 huecos, fechas de fin, previsión del backlog |
 | `POST /api/lanes/items/{id}/done` | Marca terminado: el hueco queda libre |
 | `POST /api/lanes/enter` | Mete un juego en un hueco (o lo cambia por otro) |
-| `GET /api/lanes/reserve` | «Los siguientes» y el resto de la Reserva, por lo que mejor encaja |
+| `GET /api/lanes/reserve` | «Los siguientes» y el resto de Pendientes y Reserva, por lo que mejor encaja |
 | `PUT /api/lanes/next` | Fija y ordena «Los siguientes» |
 | `GET /api/lanes/suggestions` | El que mejor encaja y uno por criterio |
 | `GET /api/lanes/suggestions/list?criteria=short,genre` | Los que cumplen esos criterios |

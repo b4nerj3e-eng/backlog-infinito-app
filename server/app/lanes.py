@@ -41,8 +41,8 @@ class ScheduledItem:
     turn: Optional[int] = None  # orden en que el cálculo lo ha puesto a jugar
     # Solo los de la Reserva
     pinned: Optional[int] = None  # puesto en «Los siguientes»
-    queued: Optional[int] = None  # venía de la cola de un carril
-    order: int = 0  # su sitio en la lista Reserva
+    waiting: bool = False  # está en Pendientes (prioridad alta); si no, en la Reserva
+    order: int = 0  # su sitio en la lista (Pendientes y, detrás, la Reserva)
     fit: Optional[advisor.Score] = None  # cómo encaja en el hueco que queda libre antes
     owned: bool = True  # False = de la wishlist
     block: Optional[str] = None  # por qué no puede entrar todavía: «repeated» | «unreleased» | «snoozed»
@@ -81,7 +81,7 @@ class Schedule:
     parallel: int = 0  # juegos a la vez; 0 = todos los carriles
     active_ids: set[int] = field(default_factory=set)  # marcados «Jugando ahora»
     profile: advisor.Profile = field(default_factory=advisor.Profile)
-    pool: list[ScheduledItem] = field(default_factory=list)  # la Reserva, en el orden en que entraría
+    pool: list[ScheduledItem] = field(default_factory=list)  # Pendientes y Reserva, en el orden en que entrarían
     context: Optional[advisor.Context] = None  # con qué se ha puntuado la Reserva
 
     @property
@@ -103,7 +103,8 @@ class Schedule:
 
     @property
     def remaining_hours(self) -> float:
-        return sum(l.remaining_hours for l in self.lanes) + sum(si.remaining_hours or 0 for si in self.pool)
+        """Lo que te queda de los huecos y Pendientes. La Reserva es para después."""
+        return sum(l.remaining_hours for l in self.lanes) + sum(si.remaining_hours or 0 for si in self.pool if si.waiting)
 
     @property
     def last_lane_end(self) -> Optional[date]:
@@ -124,7 +125,7 @@ class Schedule:
 
     @property
     def next_in(self) -> Optional[ScheduledItem]:
-        """El de la Reserva que entraría ahora mismo en un hueco."""
+        """El que entraría ahora mismo en un hueco: de Pendientes o, si ninguno puede, de la Reserva."""
         ready = [si for si in self.pool if si.block in (None, "repeated")]
         return next((si for si in ready if si.block is None), None) or next(iter(ready), None)
 
@@ -135,7 +136,7 @@ class Schedule:
 
     @property
     def full_lanes_end(self) -> Optional[date]:
-        """Fin de todo (huecos y Reserva) con las horas del día bien repartidas."""
+        """Fin de los huecos y Pendientes con las horas del día bien repartidas."""
         if not self.lanes or self.hours_per_day <= 0:
             return None
         days = self.remaining_hours / self.hours_per_day
@@ -222,8 +223,8 @@ def _family(si: Optional[ScheduledItem]) -> Optional[str]:
 
 
 def _rank_pool(session: Session, schedule: Schedule) -> None:
-    """Pone la Reserva en orden: «Los siguientes», los que pueden entrar ya (por puntos) y los que tienen que esperar."""
-    from .pool import families_touched, reserve_items, snoozed
+    """Pone en orden lo que puede entrar: «Los siguientes», Pendientes y Reserva, cada uno por puntos y con los que esperan detrás."""
+    from .pool import families_touched, reserve_items, snoozed, waiting_ids
 
     # Con un hueco vacío, entra ahí; si no, en el del juego que antes se acaba
     leaving = None if schedule.free else schedule.next_to_finish
@@ -239,7 +240,8 @@ def _rank_pool(session: Session, schedule: Schedule) -> None:
     away = snoozed(session, schedule.today)
     in_lanes = {si.game.id for l in schedule.lanes for si in l.pending}
     pool = []
-    for li in reserve_items(session):
+    high = waiting_ids(session)
+    for order, li in enumerate(reserve_items(session)):
         game = session.get(Game, li.game_id)
         entry = session.exec(select(Entry).where(Entry.game_id == li.game_id)).first()
         if game is None or entry is None or game.id in in_lanes:
@@ -247,12 +249,23 @@ def _rank_pool(session: Session, schedule: Schedule) -> None:
         if entry.status in (Status.terminado, Status.completado, Status.abandonado):
             continue
         si = _scheduled(session, SimpleNamespace(id=None, done=False, done_at=None, position=None, notes=li.notes), game, entry)
-        si.pinned, si.queued, si.order = li.pinned, li.queued, li.position
+        si.pinned, si.waiting, si.order = li.pinned, li.game_id in high, order
         assess(si, ctx, away, owned=True)
         pool.append(si)
         in_lanes.add(game.id)
+    # Un Pendiente va antes que cualquiera de la Reserva, aunque le toque esperar; los que no se pueden proponer, al final
     waits = {None: 0, "repeated": 1, "snoozed": 2, "unreleased": 3}
-    pool.sort(key=lambda si: (si.pinned is None, si.pinned or 0, waits[si.block], -round(si.fit.points, 3), si.game.id))
+    pool.sort(
+        key=lambda si: (
+            si.pinned is None,
+            si.pinned or 0,
+            waits.get(si.block, 1) > 1,
+            not si.waiting,
+            waits.get(si.block, 1),
+            -round(si.fit.points, 3),
+            si.game.id,
+        )
+    )
     schedule.pool = pool
 
 
@@ -261,8 +274,8 @@ def assess(si: ScheduledItem, ctx: advisor.Context, away: dict[int, date], owned
     family = _family(si)
     si.owned = owned
     si.fit = advisor.score_candidate(si.game, si.entry, family, si.remaining_hours, deal_out(si.game), owned, ctx)
-    if si.queued:
-        si.fit.add(max(24 - si.queued / 2, 12), "ya lo tenías en cola en los carriles", "wish", shown=0.3)
+    if si.waiting:
+        si.fit.add(18, "lo tienes en Pendientes", "wish", shown=0.3)
     released = si.game.release_date
     if released and released > ctx.today:
         si.block, si.block_text = "unreleased", "Aún no ha salido"

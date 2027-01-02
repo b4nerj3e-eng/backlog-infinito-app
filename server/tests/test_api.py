@@ -31,8 +31,8 @@ def test_lanes_and_finishing_a_game(client):
     _load(client)
     data = client.get("/api/lanes", params={"today": "2026-12-12"}).json()
     assert data["hours_per_day"] == 2
-    # Cada hueco, un juego; el resto de las colas del Excel está en la Reserva, con lo que ya había en ella
-    assert (data["pending"], data["free"], data["reserve"]) == (2, 0, 4)
+    # Cada hueco, un juego; el resto de las colas del Excel está en Pendientes, aparte de la Reserva
+    assert (data["pending"], data["free"], data["waiting"], data["reserve"]) == (2, 0, 2, 2)
     c1 = data["lanes"][0]
     assert c1["code"] == "C1"
     assert c1["current"]["name"] == "Star Wars Outlaws"
@@ -42,7 +42,7 @@ def test_lanes_and_finishing_a_game(client):
     item_id = c1["current"]["item_id"]
     data = client.post(f"/api/lanes/items/{item_id}/done", json={"finished_on": "2026-12-20"}).json()
     # El hueco se queda libre hasta que elijas
-    assert data["lanes"][0]["current"] is None and data["free"] == 1 and data["reserve"] == 4
+    assert data["lanes"][0]["current"] is None and data["free"] == 1 and (data["waiting"], data["reserve"]) == (2, 2)
     game = client.get(f"/api/games/{c1['current']['id']}").json()
     assert game["status"] == "terminado"
     assert game["lane"]["done"] is True
@@ -92,7 +92,7 @@ def test_next_ones_go_first_unless_they_repeat_subgenre(client):
     # Los que venían de las colas conservan el orden en que tocaban
     queued = sorted((g for g in games.values() if g["name"] in ("Tales of Vesperia: Definitive Edition", "Starfield")), key=lambda g: g["order"])
     assert [g["name"] for g in queued] == ["Tales of Vesperia: Definitive Edition", "Starfield"]
-    assert "Ya lo tenías en cola" in " ".join(f["text"] for f in games["Starfield"]["factors"])
+    assert "Lo tienes en Pendientes" in " ".join(f["text"] for f in games["Starfield"]["factors"])
 
     ids = [games["Starfield"]["id"], games["Ys IX: Monstrum Nox"]["id"]]
     out = client.put("/api/lanes/next", json={"game_ids": ids}).json()
@@ -119,7 +119,7 @@ def test_entering_a_slot(client):
     assert r.status_code == 422 and "ocupados" in r.json()["detail"]
     assert client.get(f"/api/games/{pick}").json()["place"].startswith("list:")  # sigue donde estaba
 
-    # Cambiarlo por otro: el que sale vuelve a la Reserva
+    # Cambiarlo por otro: el que sale vuelve a Pendientes
     c1 = client.get("/api/lanes").json()["lanes"][0]["current"]
     data = client.post("/api/lanes/enter", json={"game_id": pick, "replace": c1["id"], "active": True}).json()
     current = data["lanes"][0]["current"]
@@ -135,7 +135,7 @@ def test_entering_a_slot(client):
 
 
 def test_old_queues_move_to_the_reserve_once(client, session):
-    """Al actualizar: cada carril se queda con lo que juegas y su cola pasa a la Reserva sin perder nada."""
+    """Al actualizar: cada carril se queda con lo que juegas y su cola pasa a Pendientes sin perder nada."""
     from sqlmodel import select
 
     from app.models import Game, Lane, LaneItem
@@ -161,6 +161,52 @@ def test_old_queues_move_to_the_reserve_once(client, session):
     after = {li.game_id for li in session.exec(select(LaneItem).where(LaneItem.done == False)).all()} | reserve_ids(session)  # noqa: E712
     assert after == before
     assert client.get(f"/api/games/{names['Tactics Ogre: Reborn']}").json()["status"] == "pendiente"
+
+
+def test_pendientes_and_reserva_are_separate(client, session):
+    """Pendientes es lo prioritario y la Reserva, para después: no se mezclan en Colección."""
+    from sqlmodel import select
+
+    from app.models import GameList, ListItem
+    from app.pool import flatten_queues, has_queues
+
+    _load(client)
+
+    def lists():
+        return {l["role"]: l for l in client.get("/api/lists").json()}
+
+    def names(**params):
+        out = client.get("/api/games", params={"group": "none", **params}).json()
+        return {i["name"] for g in out["groups"] for i in g["items"]}
+
+    waiting = {"Tales of Vesperia: Definitive Edition", "Starfield"}
+    reserve = {"Ys IX: Monstrum Nox", "Anonymous;Code"}
+    assert names(view="pending") == waiting and names(list_id=lists()["reserva"]["id"]) == reserve
+
+    # La 0.1.84 los dejó juntos en la Reserva: al actualizar, cada uno vuelve a su sitio
+    for li in session.exec(select(ListItem).where(ListItem.list_id == lists()["pendientes"]["id"])).all():
+        li.list_id = lists()["reserva"]["id"]
+        session.add(li)
+    session.delete(session.get(GameList, lists()["pendientes"]["id"]))
+    session.commit()
+    assert names(view="pending") == set()
+    assert has_queues(session) and flatten_queues(session) == 2 and not has_queues(session)
+    session.commit()
+    assert names(view="pending") == waiting and names(list_id=lists()["reserva"]["id"]) == reserve
+
+    # En Carriles se rellenan los huecos de las dos, pero Pendientes va antes
+    rest = client.get("/api/lanes/reserve").json()["rest"]
+    assert [g["source"] for g in rest] == ["pendientes"] * 2 + ["reserva"] * 2
+    up = client.get("/api/lanes").json()["next_to_finish"]["next_up"]
+    assert up["game"] in waiting and up["source"] == "pendientes"
+
+    # Al salir de un hueco, cada uno vuelve a la lista de la que salió
+    gid = next(g["id"] for g in rest if g["source"] == "reserva")
+    c1 = client.get("/api/lanes").json()["lanes"][0]["current"]
+    data = client.post("/api/lanes/enter", json={"game_id": gid, "replace": c1["id"]}).json()
+    assert client.get(f"/api/games/{c1['id']}").json()["place"] == f"list:{lists()['pendientes']['id']}"
+    client.delete(f"/api/lanes/items/{data['lanes'][0]['current']['item_id']}")
+    assert client.get(f"/api/games/{gid}").json()["place"] == f"list:{lists()['reserva']['id']}"
 
 
 def test_suggestions_skip_busy_subgenres(client):
@@ -201,7 +247,7 @@ def test_collection_grouping_and_sorting(client):
     lists = client.get("/api/lists").json()
     reserva = next(l for l in lists if l["role"] == "reserva")
     data = client.get("/api/games", params={"list_id": reserva["id"], "group": "none", "sort": "name"}).json()
-    assert data["count"] == 4  # los 2 que ya había y los 2 de las colas
+    assert data["count"] == 2  # los de las colas están en Pendientes
 
 
 def test_add_game_from_search_into_a_lane(client, fake_metadata):
@@ -1070,7 +1116,7 @@ def test_moving_out_of_the_wishlist_fills_the_subgenre(client, fake_metadata):
     assert game["subgenre"]["label"] == "JRPG" and game["lane"]["code"] == "C1"
 
 
-def test_removing_from_a_lane_goes_back_to_reserva(client, session):
+def test_removing_from_a_lane_goes_back_to_pendientes(client, session):
     from app.today import active_games
 
     _load(client)
@@ -1080,9 +1126,9 @@ def test_removing_from_a_lane_goes_back_to_reserva(client, session):
     assert active_games(session) == [current["id"]]
     out = client.delete(f"/api/lanes/items/{current['item_id']}").json()
     assert out["lanes"][0]["current"] is None
-    reserva = next(l for l in client.get("/api/lists").json() if l["role"] == "reserva")
+    pendientes = next(l for l in client.get("/api/lists").json() if l["role"] == "pendientes")
     game = client.get(f"/api/games/{current['id']}").json()
-    assert game["place"] == f"list:{reserva['id']}" and game["lane"] is None
+    assert game["place"] == f"list:{pendientes['id']}" and game["lane"] is None
     assert game["status"] == "pendiente"
     session.expire_all()
     assert active_games(session) == []
@@ -1147,7 +1193,7 @@ def test_suggestions_explain_themselves(client, session):
     from app.models import Entry, Game, GameList, ListItem, Subgenre
 
     _load(client)
-    reserva = session.exec(select(GameList).where(GameList.role == "reserva")).first()
+    pendientes = session.exec(select(GameList).where(GameList.role == "pendientes")).first()
     souls = Subgenre(family="Soulslike")
     session.add(souls)
     session.flush()
@@ -1159,7 +1205,7 @@ def test_suggestions_explain_themselves(client, session):
         session.flush()
         session.add(Entry(game_id=g.id, wishlist=wishlist, in_collection=not wishlist, subgenre_id=souls.id, **entry))
         if not wishlist and "rating" not in entry:
-            session.add(ListItem(list_id=reserva.id, game_id=g.id))
+            session.add(ListItem(list_id=pendientes.id, game_id=g.id))
         return g
 
     low = {"price": 9.99, "low": 9.99, "cut": 60, "currency": "EUR", "shop": "Steam"}

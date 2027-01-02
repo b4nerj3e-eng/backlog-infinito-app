@@ -35,7 +35,7 @@ def build_stats(session: Session, today: date | None = None, months: int = 24) -
     def rem(e: Entry) -> float:
         return remaining_hours(games[e.game_id], e) or 0.0
 
-    # Pendientes por subgénero = los de la vista Pendientes (la Reserva), para que al tocar cuadre
+    # Pendientes por subgénero = los de la vista Pendientes, para que al tocar cuadre
     from .models import ListItem
     from .routers.games import _matches_view, waiting_and_current
 

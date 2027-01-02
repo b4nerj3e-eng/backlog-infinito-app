@@ -375,7 +375,7 @@ private fun GameContent(game: GameDetail, onBack: () -> Unit, onChange: (GameDet
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text("En un hueco de Carriles", fontWeight = FontWeight.Medium, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = { backToReserva(app, lane.itemId, game.name) }) { Text("Pasar a la Reserva", color = laneColor) }
+            TextButton(onClick = { backToReserva(app, lane.itemId, game.name) }) { Text("Sacar del hueco", color = laneColor) }
           }
         }
         val copy = game.copies.firstOrNull { it.kind == "principal" } ?: game.copies.firstOrNull()

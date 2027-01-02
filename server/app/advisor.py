@@ -371,7 +371,7 @@ def score_candidate(
         s.add(10)
         months = (ctx.today - entry.added_at.date()).days / MONTHS_ES
         if months >= 6:
-            s.add(5, f"lleva {round(months)} meses en la Reserva", "waiting")
+            s.add(5, f"lleva {round(months)} meses esperando", "waiting")
     elif deal and deal.get("at_low"):
         s.add(15, f"está en su mínimo histórico ({_money(deal)})", "price")
     elif deal and (deal.get("cut") or 0) >= 50:
