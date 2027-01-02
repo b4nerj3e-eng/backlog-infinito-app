@@ -14,7 +14,7 @@ from ..db import get_session
 from ..importers.carriles_excel import LANE_COLORS
 from ..lanes import build_schedule
 from ..models import Game, Lane, LaneItem, Status
-from ..place import free_lane, reserva_place, set_place
+from ..place import free_lane, home_place, pendientes_place, set_place
 from ..pool import next_ids, set_next, snooze
 from ..serialize import candidate_out, schedule_out
 from ..sessions import effective_hours_per_day
@@ -81,12 +81,12 @@ def create_lane(body: NewLane, session: Session = Depends(get_session)):
 class Enter(BaseModel):
     game_id: int
     active: bool = False  # «Jugar ya»: además queda marcado «Jugando ahora»
-    replace: Optional[int] = None  # con los huecos llenos: el juego que vuelve a la Reserva
+    replace: Optional[int] = None  # con los huecos llenos: el juego que vuelve a su lista
 
 
 @router.post("/enter", status_code=201)
 def enter(body: Enter, session: Session = Depends(get_session)):
-    """Mete un juego en un hueco libre o en el de otro, que vuelve a la Reserva."""
+    """Mete un juego en un hueco libre o en el de otro, que vuelve a la lista de la que salió."""
     from ..today import set_active
 
     game = session.get(Game, body.game_id)
@@ -100,7 +100,7 @@ def enter(body: Enter, session: Session = Depends(get_session)):
         if out is None:
             raise HTTPException(404, "El juego que quieres cambiar ya no está en un hueco.")
         code = session.get(Lane, out.lane_id).code
-        set_place(session, session.get(Game, body.replace), reserva_place(session))
+        set_place(session, session.get(Game, body.replace), home_place(session, body.replace))
     was_wishlist = get_or_create_entry(session, game).wishlist
     try:
         set_place(session, game, f"lane:{code}")
@@ -166,7 +166,7 @@ def set_active_game(game_id: int, body: Active = Active(), session: Session = De
 
 @router.post("/items/{item_id}/undo")
 def undo_item(item_id: int, session: Session = Depends(get_session)):
-    """Deshace un «Terminado»: el juego vuelve a un hueco libre o, si no hay, a la Reserva."""
+    """Deshace un «Terminado»: el juego vuelve a un hueco libre o, si no hay, a su lista."""
     item = _item(session, item_id)
     game = session.get(Game, item.game_id)
     entry = get_or_create_entry(session, game)
@@ -179,19 +179,20 @@ def undo_item(item_id: int, session: Session = Depends(get_session)):
         session.flush()
         _mark_current_playing(session, item.lane_id)
     except ValueError:
+        home = home_place(session, game.id)
         session.delete(item)
         session.flush()
-        set_place(session, game, reserva_place(session))
+        set_place(session, game, home)
     session.commit()
     return schedule_out(session, _schedule(session))
 
 
 @router.delete("/items/{item_id}")
 def delete_item(item_id: int, session: Session = Depends(get_session)):
-    """Saca un juego de su hueco. Vuelve a la Reserva, para que no se quede sin sitio."""
+    """Saca un juego de su hueco. Vuelve a la lista de la que salió (Pendientes o Reserva)."""
     item = _item(session, item_id)
     if not item.done:
-        set_place(session, session.get(Game, item.game_id), reserva_place(session))
+        set_place(session, session.get(Game, item.game_id), home_place(session, item.game_id))
     else:
         session.delete(item)
         session.commit()
@@ -212,7 +213,7 @@ def _pool_out(session: Session) -> dict:
 
 @router.get("/reserve")
 def get_reserve(session: Session = Depends(get_session)):
-    """La Reserva: «Los siguientes», en tu orden, y el resto por lo que mejor encaja."""
+    """Pendientes y Reserva: «Los siguientes», en tu orden, y el resto por lo que mejor encaja (Pendientes, antes)."""
     return _pool_out(session)
 
 
@@ -230,14 +231,14 @@ def put_next(body: NextOnes, session: Session = Depends(get_session)):
 
 @router.post("/next/{game_id}")
 def pin_next(game_id: int, session: Session = Depends(get_session)):
-    """Pone un juego el primero de «Los siguientes». Si es de la wishlist, pasa a la Reserva."""
+    """Pone un juego el primero de «Los siguientes». Si es de la wishlist, pasa a Pendientes."""
     game = session.get(Game, game_id)
     if not game:
         raise HTTPException(404, "No existe ese juego.")
     from ..pool import reserve_ids
 
     if game_id not in reserve_ids(session):
-        set_place(session, game, reserva_place(session))
+        set_place(session, game, pendientes_place(session))
     set_next(session, [game_id, *next_ids(session)])
     session.commit()
     return _pool_out(session)

@@ -259,7 +259,7 @@ fun SettingsScreen(onDisconnect: () -> Unit) {
           }
         }
         Text(
-          "Las horas del día se reparten entre los marcados «Jugando ahora». Al terminar uno, su hueco se rellena con un juego de la Reserva que eliges tú.",
+          "Las horas del día se reparten entre los marcados «Jugando ahora». Al terminar uno, su hueco se rellena con un juego de Pendientes o de la Reserva que eliges tú.",
           color = Palette.textQuiet,
           fontSize = 12.sp,
         )

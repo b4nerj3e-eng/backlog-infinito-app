@@ -45,11 +45,11 @@ def _matches_view(entry: Entry, view: str, listed: frozenset = frozenset(), queu
 
 
 def waiting_and_current(session: Session) -> tuple[frozenset, frozenset]:
-    """Los juegos de la Reserva y los que ocupan los huecos de Carriles."""
-    from ..pool import reserve_ids
+    """Los de Pendientes y los que ocupan los huecos de Carriles. La Reserva es una lista aparte."""
+    from ..pool import waiting_ids
 
     current = frozenset(session.exec(select(LaneItem.game_id).where(LaneItem.done == False)).all())  # noqa: E712
-    return frozenset(reserve_ids(session)) | current, current
+    return frozenset(waiting_ids(session)) | current, current
 
 
 def _plain(text: str) -> str:
