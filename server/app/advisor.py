@@ -12,6 +12,7 @@ from datetime import date
 from typing import Iterable, Optional
 
 from .models import Entry, Game, Status
+from .sagas import Sagas
 
 LONG = 40.0  # horas a partir de las que un juego es largo
 SHORT = 15.0
@@ -119,6 +120,8 @@ class Profile:
     goals: dict[int, str] = field(default_factory=dict)  # juego -> «diciembre» o «este año» (objetivos sin cumplir)
     finished: dict[tuple[str, int], str] = field(default_factory=dict)  # (saga, número) -> nombre
     waiting: dict[tuple[str, int], str] = field(default_factory=dict)  # lo mismo, de lo que tienes sin terminar
+    previous: dict[int, tuple[str, bool]] = field(default_factory=dict)  # juego -> (el que va antes en su saga, si lo terminaste)
+    loose: set[int] = field(default_factory=set)  # los de sagas en las que da igual el orden, o los primeros de la suya
 
 
 _ROMAN = {"ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10, "xi": 11, "xii": 12, "xiii": 13}
@@ -231,6 +234,16 @@ def _plans(score: Score, game: Game, profile: Profile) -> None:
     goal = profile.goals.get(game.id)
     if goal:
         score.add(22, f"es uno de tus objetivos de {goal}", "wish")
+    if game.id in profile.previous:
+        name, finished = profile.previous[game.id]
+        if finished:
+            score.add(10, f"continúa {name}, que ya terminaste", "saga")
+        else:
+            score.add(-14, None, "saga", note=f"antes va {name}, que aún no has terminado")
+        return
+    if game.id in profile.loose:
+        return
+    # Sin saga conocida, lo que diga el número del nombre
     base, n = saga(game.name)
     if n > 1:
         previous = (base, n - 1)
@@ -304,6 +317,7 @@ class Context:
     busy: dict[str, str]  # género -> juego que lo ocupa en los demás huecos
     profile: Profile
     touched: dict[str, tuple[date, bool]] = field(default_factory=dict)  # género -> (última vez, si solo se sabe el año)
+    sagas: Sagas = field(default_factory=Sagas)
 
 
 STALE_GENRE = 120  # días sin tocar un género a partir de los que apetece volver

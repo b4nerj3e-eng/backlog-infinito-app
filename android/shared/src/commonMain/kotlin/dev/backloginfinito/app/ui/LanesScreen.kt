@@ -85,6 +85,7 @@ fun LanesScreen() {
   // Con los huecos llenos: el juego que quieres meter y si es para jugarlo ya
   var swapping by remember { mutableStateOf<GameCard?>(null) }
   var layout by remember { mutableStateOf(app.prefs.lanesLayout) }
+  var sagas by remember { mutableStateOf(false) }
 
   // Los colores del fondo salen del juego que tienes en marcha
   val ambient = data.value?.let { l -> (playingLanes(l).firstOrNull() ?: l.lanes.firstOrNull { it.current != null })?.current }?.let { it.coverUrl ?: it.backgroundUrl }
@@ -197,6 +198,7 @@ fun LanesScreen() {
           onOpen = { sheet = listOf(SuggestPage.Why(it)) },
           onNext = { ids -> app.run { reserve.set(app.api.setNext(ids)); app.changed() } },
           onPin = { g -> app.run { reserve.set(app.api.setNext(pinned.map { it.id } + g.id)); app.changed() } },
+          onSagas = { sagas = true },
         )
       }
       val space = PaddingValues(bottom = LocalBottomSpace.current)
@@ -232,6 +234,8 @@ fun LanesScreen() {
   if (sheet.isNotEmpty()) {
     SuggestSheet(sheet, actions, onOpen = { sheet = sheet + it }, onBack = { sheet = sheet.dropLast(1) }, onDismiss = { sheet = emptyList() })
   }
+
+  if (sagas) SagasSheet { sagas = false }
 
   swapping?.let { game ->
     SwapDialog(game, data.value?.lanes.orEmpty().mapNotNull { it.current }, onDismiss = { swapping = null }) { out ->

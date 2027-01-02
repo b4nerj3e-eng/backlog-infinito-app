@@ -75,6 +75,9 @@ def set_place(session: Session, game: Game, place: Optional[str]) -> None:
     if place == was or (place or "").startswith("lane:") and (was or "").startswith("lane:"):
         return
     if place and place.startswith("lane:"):
+        from .sagas import check_turn
+
+        check_turn(session, game)  # si en su saga va otro antes, no entra
         free_lane(session)  # si no cabe, que se quede donde está
     # Sacarlo de donde estuviera
     touched_lanes = set()

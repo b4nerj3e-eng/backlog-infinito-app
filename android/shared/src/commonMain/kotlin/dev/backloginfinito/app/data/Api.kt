@@ -186,6 +186,17 @@ class Api(baseUrl: String, private val token: String) {
   suspend fun suggestionList(criteria: List<String>): SuggestionList =
     getJson("/api/lanes/suggestions/list") { parameter("criteria", criteria.joinToString(",")) }
 
+  // Sagas
+
+  suspend fun sagas(): List<SagaOut> = getJson("/api/sagas")
+
+  /** Cambia si importa el orden, o qué juegos la forman y en qué orden. */
+  suspend fun patchSaga(id: Int, ordered: Boolean? = null, gameIds: List<Int>? = null): List<SagaOut> =
+    send("PATCH", "/api/sagas/$id", SagaBody(ordered, gameIds))
+
+  /** El juego no entra en un hueco hasta que termines [previous]. */
+  suspend fun goesAfter(gameId: Int, previous: Int): List<SagaOut> = send("PUT", "/api/games/$gameId/after", buildJsonObject { put("game_id", previous) })
+
   // Juegos
 
   suspend fun games(

@@ -94,6 +94,10 @@ def init_db() -> None:
 
         if fill_platforms_from_stores(session):
             session.commit()
+        from .sagas import sync as sync_sagas
+
+        sync_sagas(session)
+        session.commit()
         from .pool import flatten_queues, has_queues
 
         if has_queues(session):

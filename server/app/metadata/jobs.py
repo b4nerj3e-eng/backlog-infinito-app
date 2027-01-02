@@ -71,6 +71,12 @@ async def enrich_in_background(game_ids: Optional[list[int]] = None, force: bool
                         status["last_error"] = f"{game.name}: {exc or type(exc).__name__}"
                         log.warning("No pude actualizar %s: %r", game.name, exc)
                     status["done"] += 1
+                # Con las series al día se montan las sagas
+                from .. import sagas
+
+                await service.fill_collections(session)
+                sagas.sync(session)
+                session.commit()
                 # Los terminados sin subgénero lo toman de IGDB ahora que tienen datos.
                 from ..subgenre_guess import apply_auto_subgenres
 
